@@ -575,14 +575,14 @@ fn payload_without_a_calendar_parses_with_none() {
     assert!(parse_calendar(viewer.contribution_years, viewer.recent, day("2026-08-18")).is_none());
 }
 
-/// The year windows' `contributionLevel` is parsed and kept as given, and
-/// may disagree with the count's own shade: since FZ-91 the strip draws
-/// every day by `Calendar::shade_scale` of its count, not by the level.
-/// A day the `recent` window overwrote has no level of its own and is
-/// put on the year's scale by example. Measured cost of the field: none
-/// (`rateLimit` cost 1, nodeCount 0 with and without it).
+/// The year windows' `contributionLevel` is the shade drawn, not a bucket
+/// of the count: github.com trims outliers before scaling and the formula
+/// does not, so the two disagree on ordinary days. A day the `recent`
+/// window overwrote has no level of its own and is put on the year's
+/// scale by example. Measured cost of the field: none (`rateLimit` cost
+/// 1, nodeCount 0 with and without it).
 #[test]
-fn github_levels_are_kept_as_given_and_recent_days_join_their_scale() {
+fn github_levels_are_drawn_as_given_and_recent_days_join_their_scale() {
     let json = r#"{"data":{"viewer":{
             "repositories":{"nodes":[]},
             "y0":{"contributionCalendar":{"weeks":[
@@ -603,7 +603,7 @@ fn github_levels_are_kept_as_given_and_recent_days_join_their_scale() {
         let slot = cal.slot(day(date)).unwrap();
         cal.level_at(slot / 7, slot % 7)
     };
-    assert_eq!(cal.intensity(12), 1, "by count: 1, where github said 3");
+    assert_eq!(cal.intensity(12), 1, "the median scale would have said 1");
     assert_eq!(at("2026-08-10"), 3, "github said 3, and github is drawn");
     assert_eq!(at("2026-08-11"), 4);
     assert_eq!(

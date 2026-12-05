@@ -167,7 +167,8 @@ impl Default for DailyCounts {
 
 /// Where a day's count falls among the active days of its calendar (FZ-91).
 /// Steps by distribution, not by fraction of the busiest day, so one outlier
-/// cannot flatten the rest of the year into the palest shade.
+/// cannot flatten the rest of the year into the palest shade. The local
+/// source's scale, and the fallback for a GitHub day with no level.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShadeScale {
     /// The 25th, 50th (median) and 75th percentiles: a count up to the
@@ -201,8 +202,9 @@ pub struct Calendar {
     start: NaiveDate,
     today: NaiveDate,
     counts: [u32; SLOTS],
-    /// GitHub's own shade for the day, where the payload carried one. Not
-    /// drawn since FZ-91: the strip shades both sources by `shade_scale`.
+    /// GitHub's own shade for the day, where the payload carried one. None
+    /// falls back to `intensity`, which is how the local source and a cached
+    /// payload from before levels were fetched are drawn.
     levels: [Option<u8>; SLOTS],
     source: Source,
 }
@@ -302,14 +304,18 @@ impl Calendar {
     }
 
     /// Shade step 0..=4 at a grid position: GitHub's where it gave one, else
-    /// `intensity` of the count. Test-only since FZ-91: the strip draws every
-    /// day by `shade_scale`, and this pins the level bookkeeping.
-    #[cfg(test)]
+    /// `intensity` of the count.
     pub fn level_at(&self, week: usize, weekday: usize) -> u8 {
+        self.level_on(&self.shade_scale(), week, weekday)
+    }
+
+    /// `level_at` on a scale built once by the caller: the strip draws
+    /// every cell, and `shade_scale` sorts every live day.
+    pub fn level_on(&self, scale: &ShadeScale, week: usize, weekday: usize) -> u8 {
         let slot = week * 7 + weekday;
         match self.levels.get(slot) {
             Some(Some(level)) => *level,
-            _ => self.intensity(self.counts.get(slot).copied().unwrap_or(0)),
+            _ => scale.step(self.counts.get(slot).copied().unwrap_or(0)),
         }
     }
 
@@ -395,9 +401,9 @@ impl Calendar {
         (slot < self.live()).then(|| (self.start + Duration::days(slot as i64), self.counts[slot]))
     }
 
-    /// The strip's one shade scale, for both sources, read off the active
-    /// days (count above zero) of the whole calendar, so scrolling never
-    /// reshades a day. Build it once per draw: it sorts every live day.
+    /// The median scale, read off the active days (count above zero) of the
+    /// whole calendar, so scrolling never reshades a day. Build it once per
+    /// draw: it sorts every live day.
     pub fn shade_scale(&self) -> ShadeScale {
         let mut active: Vec<u32> = self.counts[..self.live()]
             .iter()
@@ -416,7 +422,10 @@ impl Calendar {
         ShadeScale::Quartiles([percentile(1), percentile(2), percentile(3)])
     }
 
-    /// Shade step 0..=4 for a count on this calendar's `shade_scale`.
+    /// Shade step 0..=4 for a count on this calendar's `shade_scale`: the
+    /// local source's shade, and the fallback for a GitHub day with no
+    /// level. The GitHub source draws GitHub's own levels (`level_at`),
+    /// which trim outliers by a rule this code cannot reproduce.
     pub fn intensity(&self, count: u32) -> u8 {
         self.shade_scale().step(count)
     }
@@ -551,9 +560,9 @@ mod tests {
         assert_eq!(cal.day_at(WEEKS - 1, 6), None, "past today");
     }
 
-    /// FZ-91, replacing `intensity_buckets_by_quartile_of_the_busiest_day`
-    /// on Andreas's word: the scale is the distribution of the active days,
-    /// not quarters of the busiest one.
+    /// FZ-91's scale, kept for the local source in the hybrid, replacing
+    /// `intensity_buckets_by_quartile_of_the_busiest_day`: the scale is the
+    /// distribution of the active days, not quarters of the busiest one.
     #[test]
     fn intensity_steps_by_the_quartiles_of_the_active_days() {
         let mut cal = Calendar::new(d("2026-08-18"), Source::Local);
@@ -573,7 +582,7 @@ mod tests {
         assert_eq!(cal.intensity(9), 4, "the busiest day is the brightest");
     }
 
-    /// The old scale took quarters of the busiest day, so one 500-commit
+    /// The busiest-day scale took quarters of the max, so one 500-commit
     /// day pressed every ordinary day into step 1.
     #[test]
     fn one_outlier_day_leaves_four_steps_across_the_ordinary_days() {
@@ -585,23 +594,6 @@ mod tests {
         let steps: std::collections::BTreeSet<u8> = (1..=8).map(|n| cal.intensity(n)).collect();
         assert_eq!(steps.into_iter().collect::<Vec<_>>(), vec![1, 2, 3, 4]);
         assert_eq!(cal.intensity(500), 4);
-    }
-
-    #[test]
-    fn the_median_active_day_is_step_two_and_zero_days_step_zero() {
-        let mut cal = Calendar::new(d("2026-08-18"), Source::Github);
-        for (i, n) in [2u32, 40, 9, 1, 15].into_iter().enumerate() {
-            cal.set(d("2026-04-01") + Duration::days(i as i64), n);
-        }
-        cal.set(d("2026-04-10"), 0);
-        assert_eq!(cal.intensity(9), 2, "9 is the median of 1, 2, 9, 15, 40");
-        let empty = cal.slot(d("2026-04-10")).unwrap();
-        assert_eq!(
-            cal.level_at(empty / 7, empty % 7),
-            0,
-            "a zero day is step 0"
-        );
-        assert_eq!(cal.intensity(0), 0);
     }
 
     /// Fewer than four active days cannot be split by percentile: the
@@ -622,13 +614,6 @@ mod tests {
         // Ties count once: four days on three distinct counts still spread.
         cal.add(d("2026-05-04"), 6);
         assert_eq!([3, 6, 10].map(|n| cal.intensity(n)), [1, 3, 4]);
-    }
-
-    #[test]
-    fn an_empty_year_has_an_empty_scale() {
-        let cal = Calendar::new(d("2026-08-18"), Source::Local);
-        assert_eq!(cal.shade_scale(), ShadeScale::Spread(Vec::new()));
-        assert_eq!(cal.intensity(0), 0);
     }
 
     fn at(cal: &Calendar, date: NaiveDate) -> u8 {

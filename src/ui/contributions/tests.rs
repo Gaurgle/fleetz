@@ -863,37 +863,60 @@ fn each_source_gets_its_own_intensity_ladder() {
     }
 }
 
-/// FZ-91: both sources shade a day by `shade_scale` of its count, and a
-/// GitHub day carrying a `contributionLevel` that disagrees is still
-/// drawn by count.
+/// The hybrid: a GitHub day with a `contributionLevel` is drawn at that
+/// level, whatever its count says; a local day, with no level, is drawn by
+/// the median scale of its calendar's active days.
 #[test]
-fn both_sources_shade_by_count_and_a_github_level_is_not_drawn() {
+fn github_draws_its_levels_and_local_draws_by_the_median() {
     let today = day("2026-08-18");
     let start = crate::contributions::grid_start(today);
     // Week 0, Sunday to Saturday: 1, 2, ..., 6 commits and an empty day.
     let counts = [1u32, 2, 3, 4, 5, 6, 0];
-    for source in [Source::Github, Source::Local] {
-        let mut cal = Calendar::new(today, source);
-        for (weekday, n) in counts.iter().enumerate() {
-            let date = start + chrono::Duration::days(weekday as i64);
-            cal.set(date, *n);
-            // GitHub's verdict, inverted against the counts.
-            cal.set_level(date, 4 - (weekday as u8).min(4));
-        }
-        let scale = cal.shade_scale();
-        let ladder = colors::contrib_ladder(source);
-        for (weekday, n) in counts.iter().enumerate() {
-            let line = day_line(&cal, 0, 1, weekday, None, 0, CELL);
-            let cell = line.spans.iter().find(|s| s.content == CELL).unwrap();
-            assert_eq!(
-                cell.style.fg,
-                Some(ladder[scale.step(*n) as usize]),
-                "{source:?} weekday {weekday} ({n} commits) not drawn by count"
-            );
-        }
-        let busiest = day_line(&cal, 0, 1, 5, None, 0, CELL);
-        let cell = busiest.spans.iter().find(|s| s.content == CELL).unwrap();
-        assert_eq!(cell.style.fg, Some(ladder[4]), "{source:?}: 6 is the top");
+    let mut github = Calendar::new(today, Source::Github);
+    let mut local = Calendar::new(today, Source::Local);
+    for (weekday, n) in counts.iter().enumerate() {
+        let date = start + chrono::Duration::days(weekday as i64);
+        github.set(date, *n);
+        local.set(date, *n);
+        // GitHub's verdict, inverted against the counts.
+        github.set_level(
+            date,
+            if *n == 0 {
+                0
+            } else {
+                4 - (weekday as u8).min(3)
+            },
+        );
+    }
+    let cell = |cal: &Calendar, weekday: usize| {
+        let line = day_line(cal, 0, 1, weekday, None, 0, CELL);
+        line.spans
+            .iter()
+            .find(|s| s.content == CELL)
+            .unwrap()
+            .style
+            .fg
+    };
+    let green = colors::contrib_ladder(Source::Github);
+    let blue = colors::contrib_ladder(Source::Local);
+    // Local: quartiles of 1..=6 are 2, 3 (the median), 5.
+    let by_median = [1usize, 1, 2, 3, 3, 4, 0];
+    for weekday in 0..7 {
+        let level = if counts[weekday] == 0 {
+            0
+        } else {
+            4 - weekday.min(3)
+        };
+        assert_eq!(
+            cell(&github, weekday),
+            Some(green[level]),
+            "github weekday {weekday}"
+        );
+        assert_eq!(
+            cell(&local, weekday),
+            Some(blue[by_median[weekday]]),
+            "local weekday {weekday}"
+        );
     }
 }
 
