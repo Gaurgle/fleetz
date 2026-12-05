@@ -502,8 +502,6 @@ fn day_line(
         _ => "    ",
     };
     let ladder = colors::contrib_ladder(calendar.source());
-    // One scale for both sources, by count: GitHub's `contributionLevel`
-    // is not drawn (FZ-91).
     let scale = calendar.shade_scale();
     let mut spans = vec![
         Span::raw(" ".repeat(pad as usize)),
@@ -513,14 +511,14 @@ fn day_line(
     for column in 0..visible {
         let week = first + column;
         match calendar.day_at(week, weekday) {
-            Some((_, count)) => {
+            Some(_) => {
                 // The marked day is painted in plain text white: it has to
                 // beat both ladders, and every status colour in the palette
                 // already means something else.
                 let color = if marked == Some((column, weekday)) {
                     colors::TEXT
                 } else {
-                    ladder[scale.step(count) as usize]
+                    ladder[calendar.level_on(&scale, week, weekday) as usize]
                 };
                 spans.push(Span::styled(glyph, Style::default().fg(color)));
             }

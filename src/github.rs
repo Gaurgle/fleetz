@@ -345,8 +345,6 @@ fn parse_calendar(
         // The days just overwritten lost their levels with their counts. Put
         // them back on the current year window's scale, which is the only
         // scale those days' neighbours are on; see `derive_missing_levels`.
-        // Levels are kept, not drawn: the strip shades every day by count
-        // (`Calendar::shade_scale`, FZ-91).
         if let Some((from, _)) = crate::contributions::year_windows(today).first() {
             calendar.derive_missing_levels(*from);
         }
@@ -701,10 +699,9 @@ fn build_query(repo_limit: u32, today: chrono::NaiveDate, rotation: i64) -> Stri
     // still no `first:` connection to pay for.
     //
     // No `contributionLevel` here: GitHub scales a level to the window asked
-    // for, and this window's `from` rotates, so its levels would sit on a
-    // scale that changes every few minutes. Those days get the year window's
-    // level instead (`Calendar::derive_missing_levels`). No level is drawn:
-    // the strip shades by count (`Calendar::shade_scale`, FZ-91).
+    // for, and this window's `from` rotates, so its levels would re-shade the
+    // newest week every few minutes. Those days get the year window's scale
+    // instead (`Calendar::derive_missing_levels`).
     let (recent_from, recent_to) = crate::contributions::recent_window(today, rotation);
     let recent_field = format!(
         r#"  recent: contributionsCollection(from: "{}T00:00:00Z", to: "{}T23:59:59Z") {{
