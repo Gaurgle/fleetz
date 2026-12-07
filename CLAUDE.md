@@ -11,29 +11,34 @@ In scope now: the three-pane detail view, the compact grid, discovery and git
 probing, the GitHub GraphQL fetch with a disk cache, watch mode, and the
 overlays. Unbuilt work lives in `docs/ideas.md`.
 
-<!-- house-rules:start v1 -->
+<!-- house-rules:start v2 -->
 ## House rules
 
 These mirror the global config at `~/claude-config`, which is machine-local and
 therefore invisible to cloud and mobile sessions. They apply here regardless of
 where the session runs.
 
-- **Never use em-dashes or en-dashes** in any output: chat, files, or code. Use
-  a hyphen, a colon, parentheses, or rewrite the sentence.
+- Avoid em dashes (U+2014) and en dashes (U+2013) in new prose. Preserve exact
+  quotations, literal data, code, and unrelated existing text.
 - **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`,
   `cleanup:`), first line under 72 characters. Body is for the why, not the what.
 - When a commit traces to an issue or ticket, end the subject with it, `(#143)`,
   inside the 72 characters, and the body with `Refs: #143`. The merge or PR
   that finishes the ticket says `Closes #143`.
 - **No `Co-Authored-By` lines.** Ever.
-- **Present the full `git commit -m "..."` command for review; do not commit.**
-  Andreas owns commits, merges and pushes. **"Ship it"** means prepare and
-  validate the change and present the commands for review; it does not grant
-  agents permission to commit, merge, push, tag, release or deploy.
-- **Never edit, delete or disable a test to make code pass.** Fix the code. If a
-  test looks wrong, stop and say so rather than changing it.
-- **Ask before** adding or removing dependencies, changing schema or API
-  contracts, touching CI config, or deleting files.
+- By default, present the full `git commit -m "..."` command for the human to
+  run. An explicit commit/push request authorizes that action. **"Ship it"**
+  authorizes committing and following this repo's branch/PR and **Ship policy**
+  instructions. If that flow is missing or unclear, ask before committing or
+  pushing. Never include unrelated changes or secrets, or ship failing checks.
+- Merging, tagging, releasing, deploying, force-pushing, rewriting published
+  history, deleting remote refs, and infrastructure changes need a separate
+  explicit request. Check for deployment side effects before pushing.
+- Never weaken tests just to hide a failure. Update tests for authorized
+  behavior changes while preserving meaningful coverage. In spec-driven/ATDD
+  mode, acceptance tests stay frozen; raise a suspected test defect first.
+- Ask before dependency, schema/API, CI, or file-deletion changes unless
+  already explicitly authorized. Do not request the same permission twice.
 <!-- house-rules:end -->
 
 ## Current state
