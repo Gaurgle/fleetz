@@ -75,7 +75,7 @@ and blink, watch mode re-sweeps on an interval.
 | `docs/cache-invalidation-design.md` | Accepted design: what the sweep's `WorkKey` misses, the ref-content signature, fix tickets FIX-A to E |
 | `docs/freshness-contract.md` | Accepted contract for GitHub data freshness: attempt, outcome, data time, header states, and the FZ-10 amendments |
 | `docs/fetch-outcome-contract.md` | Accepted contract for per-repo `git fetch` outcomes (FZ-04): last success, attempt, outcome |
-| `docs/fetch-size-filter-design.md` | Accepted design: fetch history but skip files over `fetch_file_max_mb`, no lazy downloads, say what was skipped, tickets FZ-126 to 128 |
+| `docs/fetch-size-filter-design.md` | Accepted design: fetch history without file contents (`blob:none`), no lazy downloads, incoming commits marked `not pulled`, tickets FZ-126 to 128 |
 | `docs/api-budget-design.md` | Accepted design for the GitHub API budget, pacing and retry (FZ-10): decisions A1 to A7, owner items O1 to O5, tickets FZ-10a to c |
 | `docs/repoz-print-design.md` | Accepted design: bash repoz rebuilt as a print mode of this binary, repoz's look held by a golden test, decisions D1 to D9, tickets FZ-46 to FZ-51, owner items O1 to O8 (naming deferred) |
 | `docs/architecture.md` | The code map: modules and what they own, dependencies, runtime flow, state ownership, measured drift, and the proposed target layers. Read section 1 first |
