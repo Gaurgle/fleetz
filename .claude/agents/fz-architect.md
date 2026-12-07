@@ -57,7 +57,7 @@ Measure, then read. Production code excludes `#[cfg(test)]` items, since
 tests live beside the code. Dependencies come from `crate::` paths found
 with `rg`, sizes from line counts, ownership from type definitions; read
 code by range only where a measurement needs a closer look. Never read a
-whole large module: `main.rs` alone is about 30k tokens. Once the layer test
+whole large module: one read can cost 30k tokens. Once the layer test
 (L1 in `docs/module-split-design.md`) exists, it is the authority for A1
 and A2 and its allowlist is the list of known violations. Long output goes
 to a file in the session scratchpad; read the filtered part.

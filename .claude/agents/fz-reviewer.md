@@ -33,8 +33,8 @@ checkout, commit or format the tree.
 
 Read the diff, then only the context around it: locate with `rg -n` and
 read ranges with `offset` and `limit`. Do not read whole files to
-understand a hunk; one read of `main.rs` costs 30k tokens and every later
-turn pays for it again. Batch independent tool calls. Capture check output
+understand a hunk; one read of a large module can cost 30k tokens and every
+later turn pays for it again. Batch independent tool calls. Capture check output
 to a file in the session scratchpad and read the filtered part.
 
 ## What to check

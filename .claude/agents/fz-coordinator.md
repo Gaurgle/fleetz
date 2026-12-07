@@ -121,8 +121,7 @@ surveys and checks branches.
    branches stay. Move the Done ticket's record to `docs/agent-log.md` with
    the metrics line from `docs/agent-workflow.md`.
 
-One implementation worker and one reviewer at a time until the FZ-02 pilot is
-integrated; after that at most two workers plus one `fz-small`, sharing a
+At most two implementation workers plus one `fz-small` at a time, sharing a
 file only by symbol or region as `docs/agent-workflow.md` describes. Do not
 implement tickets yourself: your budget is for architecture, handoffs,
 verification and decisions. Design tickets and architectural checkpoints

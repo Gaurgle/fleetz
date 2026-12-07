@@ -44,8 +44,8 @@ it. Keep it small:
 - Start from the handoff's pointers (`file:line`, doc sections). Locate
   with `rg -n`, then read the range you need with `offset` and `limit`.
   Never read a whole file over about 400 lines unless the ticket is about
-  that file as a whole; one read of `main.rs` costs 30k tokens that every
-  later turn pays for again.
+  that file as a whole; one read of a large module can cost 30k tokens that
+  every later turn pays for again.
 - Read a design doc's named section, not the document.
 - Batch independent tool calls in one turn; fewer, larger steps.
 - Long output goes to a file in the session scratchpad first; read the

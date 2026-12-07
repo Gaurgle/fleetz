@@ -29,8 +29,7 @@ paths:
 
 Binding wherever the session runs. Loaded when a matching file is read or
 edited; a loader without path scoping reads this file before changing the
-modules it names. Moved from the root `CLAUDE.md` on 2026-10-30, text
-unchanged.
+modules it names.
 
 **Batch on GraphQL, target on git.** Opposite cost shapes, and the code leans
 on both. One GraphQL call returns every repo's state, so never split it into

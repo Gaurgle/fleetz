@@ -26,8 +26,7 @@ paths:
 
 Binding wherever the session runs. Loaded when a matching file is read or
 edited; a loader without path scoping reads this file before changing the
-modules it names. Moved from the root `CLAUDE.md` on 2026-10-30, text
-unchanged.
+modules it names.
 
 **Discovery pass order is load-bearing** (`engine/assembly.rs::assemble_view`). Pass 1
 scans the configured roots, pass 2 sweeps `$HOME`, pass 3 picks up local-only

@@ -12,8 +12,7 @@ paths:
 
 Binding wherever the session runs. Loaded when a matching file is read or
 edited; a loader without path scoping reads this file before changing the
-modules it names. Moved from the root `CLAUDE.md` on 2026-10-30, text
-unchanged.
+modules it names.
 
 **`ui::panel_rects` must produce the same rectangles `render` draws.** It exists
 so mouse clicks can be hit-tested against what is on screen. Shared geometry
