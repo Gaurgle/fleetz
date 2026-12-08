@@ -287,6 +287,15 @@ reader with `pulldown-cmark`. Order: FZ-62, then FZ-59 and FZ-63 side
 by side, then FZ-58. Design in [ideas.md](ideas.md), "Repo notes in
 pane 2", amendment of 2026-10-29.
 
+On 2026-12-08 a 3.6 GB push to `bonsai-education/content` made bash
+repoz hang on every run. Andreas decided that fleetz and repoz fetch
+history without file contents. Bash repoz was fixed the same day
+(`Gaurgle/repoz` `5e7821b`). FZ-126 (#184), FZ-127 (#185) and FZ-128
+(#186) were filed under M1, in that order. Design in
+[fetch-size-filter-design.md](fetch-size-filter-design.md). FZ-129 (#183,
+print mode lists the newest 10 commits per range) was filed under M2. None
+is dispatched. FZ-97 (#154) is still the next ticket he named.
+
 ## Completion rule
 
 An agent finishing a turn is not a completed ticket. Done requires accepted

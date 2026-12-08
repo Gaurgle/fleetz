@@ -83,16 +83,16 @@ with `could not fetch ... from promisor remote`. It did not download.
 
 ## Tickets
 
-In order. Each one lands with a test in `git/real_repo_tests.rs` that uses a
+In order, filed 2026-12-08 under M1. Each one lands with a test in `git/real_repo_tests.rs` that uses a
 `file://` remote with `uploadpack.allowFilter=true`.
 
-1. **FZ-126, filtered fetch and no lazy fetch.** `FETCH_ARGS` and
+1. **FZ-126 ([#184](https://github.com/Gaurgle/fleetz/issues/184)), filtered fetch and no lazy fetch.** `FETCH_ARGS` and
    `GIT_NO_LAZY_FETCH`. Test: a 20 MB file upstream, the fetch receives under
    1 MB, the behind count is right, and no later git call downloads the file.
-2. **FZ-127, commit log survives missing files.** The fallback above. Test:
+2. **FZ-127 ([#185](https://github.com/Gaurgle/fleetz/issues/185)), commit log survives missing files.** The fallback above. Test:
    the range lists every commit, local commits keep their counts, and
    incoming commits have none.
-3. **FZ-128, say `not pulled`.** The row, the detail pane and the inspector
+3. **FZ-128 ([#186](https://github.com/Gaurgle/fleetz/issues/186)), say `not pulled`.** The row, the detail pane and the inspector
    text for an incoming commit without counts. Test: the text appears for an
    incoming commit and not for a local one.
 
@@ -103,3 +103,11 @@ every run. `run_git` sets `GIT_NO_LAZY_FETCH=1`, every fetch passes
 `--filter=blob:none`, and `--stat` lists a range without stats when its
 stat log fails. The print mode (FZ-46 to FZ-51) inherits fleetz's behavior
 when it replaces the script.
+
+## Print mode length
+
+Filed with this design, not part of it: FZ-129
+([#183](https://github.com/Gaurgle/fleetz/issues/183)) limits `fleetz --print`
+to the newest 10 commits per range, with `--commits <N|all>` for more. The
+row counts stay exact. Counting 1,463 commits took 0.02 s; printing thousands
+of lines through bash took about 2 minutes.
