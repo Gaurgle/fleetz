@@ -343,7 +343,7 @@ keys go.
 | `w` | Toggle watch: sweep the listed repos (fetch included) every `refresh_interval` seconds and re-poll GitHub. A fetch that fails is marked on its repo, not in the status line. While it is on, a red eye (`󰈈 watch`) in the header pulses between two shades so the dashboard says it is live without anything moving; off, it is a grey crossed-out eye (`󰈉 watch`). With `icons = "plain"` the eye is `o watch` on and `- watch` off |
 | `?` | Toggle help overlay |
 | `Esc` | Close search or help |
-| `q` | Quit |
+| `q` `Ctrl-c` | Quit, after a `y` at the prompt |
 
 ## Config
 

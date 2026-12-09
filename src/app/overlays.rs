@@ -10,6 +10,8 @@ pub enum Overlay {
     Branches(BranchOverlay),
     TimeWindow(TimeWindowOverlay),
     Settings(SettingsOverlay),
+    /// `q` or Ctrl-c asks before quitting: `y` quits, any other key stays.
+    ConfirmQuit,
 }
 
 /// When a setting takes effect once applied.

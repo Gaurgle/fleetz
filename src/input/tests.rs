@@ -757,3 +757,16 @@ async fn a_bracket_streak_cycles_views_through_ci_until_another_key() {
         ]
     );
 }
+
+/// Quitting asks first: `y` quits, `n` or any other key closes the prompt.
+#[test]
+fn the_quit_prompt_quits_on_y_only() {
+    let mut app = missing_paths_app(1, "quit");
+    for (key, quits) in [('y', true), ('Y', true), ('n', false), ('q', false)] {
+        app.should_quit = false;
+        app.overlay = Overlay::ConfirmQuit;
+        handle_confirm_quit_input(&mut app, press(key));
+        assert_eq!(app.should_quit, quits, "key {key:?}");
+        assert!(matches!(app.overlay, Overlay::None), "key {key:?}");
+    }
+}

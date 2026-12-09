@@ -55,6 +55,10 @@ pub(crate) async fn handle_key(
             handle_settings_input(app, key);
             return Ok(());
         }
+        Overlay::ConfirmQuit => {
+            handle_confirm_quit_input(app, key);
+            return Ok(());
+        }
         Overlay::None => {}
     }
 
@@ -364,6 +368,14 @@ async fn handle_branch_input(
     }
 }
 
+/// The quit prompt: `y` quits, any other key closes the prompt.
+fn handle_confirm_quit_input(app: &mut App, key: KeyEvent) {
+    if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+        app.should_quit = true;
+    }
+    app.overlay = Overlay::None;
+}
+
 /// Modal input for the time-window overlay. All keys are consumed here
 /// while it's open, so hjkl/arrows can't leak into list navigation.
 /// Returns true when Enter confirmed a window, which the caller applies.
@@ -605,7 +617,7 @@ pub(crate) async fn handle_normal_input(
         return Ok(());
     }
     match key.code {
-        KeyCode::Char('q') => app.should_quit = true,
+        KeyCode::Char('q') => app.overlay = Overlay::ConfirmQuit,
         // A leftover search query (set, then Enter'd out of edit mode) is
         // cleared by Esc -- matching the strip's "esc to clear" hint.
         KeyCode::Esc if !app.search_query.is_empty() => app.clear_search(),
@@ -644,7 +656,7 @@ pub(crate) async fn handle_normal_input(
         // Must be matched before the plain `c` arm below, or ctrl-c switches
         // the contributions source instead of quitting.
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            app.should_quit = true;
+            app.overlay = Overlay::ConfirmQuit;
         }
         // `[` and `]` step the repo pane's body between its seven views --
         // lazygit's own binding for the same gesture, and unlike a shifted

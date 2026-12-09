@@ -12,6 +12,7 @@ pub mod help;
 pub mod highlight;
 pub mod intro;
 pub mod markdown;
+pub mod quit;
 pub mod scroll;
 pub mod settings;
 pub mod timewindow;
@@ -1041,6 +1042,7 @@ pub fn render_at(frame: &mut Frame, app: &App, now: std::time::Instant) {
         Overlay::Branches(bo) => branches::render(frame, area, bo),
         Overlay::TimeWindow(two) => timewindow::render(frame, area, two),
         Overlay::Settings(so) => settings::render(frame, area, so),
+        Overlay::ConfirmQuit => quit::render(frame, area),
         Overlay::None => {}
     }
 }
