@@ -29,12 +29,12 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-127 (#185) In progress since 12-10 13:10 on his "yes" to
-  "Dispatch FZ-127 now?": worker opus/high running, base `6a5f394`,
-  branch `feat/fz-127-log-without-stats`, worktree
-  `.claude/worktrees/fz-127`; record and ruling 1 (counts missing
-  for any commit whose files the clone lacks, new
-  `Commit.counts_missing`) on #185. No release before it lands.
+- FZ-127 (#185) Review since 12-10 13:40 on his "yes" to "Dispatch
+  FZ-127 now?": worker done (opus/high, 18 min, 165k), diff
+  `4613bb7ea9e5` in scope, reviewer opus/high running. Base
+  `6a5f394`, branch `feat/fz-127-log-without-stats`, worktree
+  `.claude/worktrees/fz-127`; record and ruling 1 on #185. No
+  release before it lands.
 - FZ-129 (#183) In progress since 12-10 13:25 on his "you can do
   more tickets in parallel if it fits" (13:17): worker opus/medium
   running, base `be0de2d`, branch `feat/fz-129-print-commit-cap`,
@@ -44,9 +44,7 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 - Survey seams (log, "Survey after the app-split batch": G1 `git.rs`,
   `ui/header.rs`, S1, A1j) and FZ-125 #182 wait on his word.
 - Wait on his word: FZ-100 (#157), FZ-102 (#159), the build label,
-  FZ-97 (#154); FZ-114 (#171, a feature, not on the board, filed 11-10
-  on his "put the contributions restore on a ticket"); FZ-83 and FZ-95
-  follow-ups in the log.
+  FZ-114 (#171, not on the board); FZ-83 and FZ-95 follow-ups (log).
 
 ## Open questions
 
@@ -60,5 +58,5 @@ gate, merge (FZ-129 may stop at Ready to integrate if a golden
 recording changes). Then FZ-128 (#186, blocked on FZ-127) and FZ-97
 (#154) as worker slots free, under his parallel word of 13:17.
 FZ-128 says `not downloaded` (his word 12-10 13:15, on #186). Owed:
-the waiting tickets explained one by one (FZ-100, FZ-102, FZ-97,
-FZ-114; "the build label" is untraceable, ask).
+the waiting tickets explained one by one ("the build label" is
+untraceable, ask).
