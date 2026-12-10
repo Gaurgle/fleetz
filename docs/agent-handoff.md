@@ -36,7 +36,6 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
   Base `d6ffae8`, branch `feat/fz-126-filtered-fetch`, worktree
   `.claude/worktrees/fz-126`; record and rulings 1 to 4 on #184.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
-  FZ-103 to FZ-113 and FZ-116 to FZ-124 are Done and logged.
 - App split complete (`app.rs` 685 lines); the survey landed `9edeea5`
   (log, "Survey after the app-split batch": next seams G1 `git.rs`,
   `ui/header.rs`, S1, A1j, an engine test ticket, a doc-comment
