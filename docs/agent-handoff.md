@@ -33,7 +33,6 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
   counts": worker `fz-worker` opus/medium running, base `d6ffae8`,
   branch `feat/fz-126-filtered-fetch`, worktree
   `.claude/worktrees/fz-126`; record and git-version ruling on #184.
-  FZ-127 and FZ-128 follow in order; they are not yet named to run.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
   FZ-103 to FZ-113 and FZ-116 to FZ-124 are Done and logged.
 - App split complete (`app.rs` 685 lines); the survey landed `9edeea5`
