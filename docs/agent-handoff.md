@@ -29,6 +29,11 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
+- FZ-126 (#184) In progress since 12-10 11:40 on his "yes on both
+  counts": worker `fz-worker` opus/medium running, base `d6ffae8`,
+  branch `feat/fz-126-filtered-fetch`, worktree
+  `.claude/worktrees/fz-126`; record and git-version ruling on #184.
+  FZ-127 and FZ-128 follow in order; they are not yet named to run.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
   FZ-103 to FZ-113 and FZ-116 to FZ-124 are Done and logged.
 - App split complete (`app.rs` 685 lines); the survey landed `9edeea5`
@@ -48,9 +53,9 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Nothing is dispatched or authorized. FZ-126 to 128 (#184 to #186,
-M1, in that order; design `fetch-size-filter-design.md`) and FZ-129
-(#183, M2) were filed 12-08 but are not on the board yet; the plan
-says FZ-97 (#154) is still the next ticket he named. Owed to him: the
-waiting tickets explained one by one (FZ-100, FZ-102, FZ-97, FZ-114;
-"the build label" is untraceable, ask). FZ-125 in Backlog.
+Finish FZ-126: scope check, review, commit, CI, verify, gate, merge.
+Then ask whether FZ-127 (#185) runs next; FZ-128 (#186) and FZ-129
+(#183, M2) wait (all four on the board since 12-10). Owed to him:
+the waiting tickets explained one by one (FZ-100, FZ-102, FZ-97,
+FZ-114; "the build label" is untraceable, ask), and the git-version
+fact on #184 (Apple git 2.39.5 ignores `GIT_NO_LAZY_FETCH`).
