@@ -12,7 +12,8 @@ Baton released 2026-12-10 13:55 CET by session `4ebb943a`
 retired by automatic handoff at 75% context. No worker, reviewer or
 background command running; `main` CI green.
 `main` at `6e86267` (the FZ-127 merge) after FZ-126 `41fc9c4` and
-FZ-129 `10b4065` today. `Cargo.toml` still `0.7.0`; bump class his.
+FZ-129 `10b4065` today. The `0.7.1` bump (his word 12-10 14:05) is
+the last commit; he tags `v0.7.1` on it (`release.yml` publishes).
 
 ## Standing authority
 
