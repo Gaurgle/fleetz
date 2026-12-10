@@ -76,6 +76,7 @@ pub(super) fn busy_repo() -> RepoStatus {
         insertions: 3,
         deletions: 1,
         files: vec![],
+        counts_missing: false,
     }];
     r.reflog = vec![crate::model::ReflogEntry {
         hash: "a1b2c3d".to_string(),
@@ -154,6 +155,7 @@ pub(super) fn commit_rows_at(
             insertions: *insertions,
             deletions: *deletions,
             files: vec![],
+            counts_missing: false,
         })
         .collect();
 
@@ -1861,6 +1863,7 @@ pub(super) fn list_repo(n: usize) -> RepoStatus {
             insertions: 1,
             deletions: 0,
             files: vec![],
+            counts_missing: false,
         })
         .collect();
     repo.graph = repo
@@ -2052,6 +2055,7 @@ pub(super) fn draw_people_search(query: &str) -> (crate::app::App, Vec<String>) 
         insertions: 0,
         deletions: 0,
         files: vec![],
+        counts_missing: false,
     }];
     let web = repo("tools-web", RepoKind::Org, Some("kestrel-labs"));
     let mut scratch = repo("tools-scratch", RepoKind::Unknown, None);

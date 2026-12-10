@@ -1429,14 +1429,20 @@ pub async fn commits(
     author_filter: Option<&str>,
     branches: &[String],
 ) -> Vec<Commit> {
-    // Record-separated so the (possibly multi-line) body can't be confused
-    // with field boundaries: each commit starts with RS (0x1e), fields are
-    // split by US (0x1f). With --shortstat, a " N files changed..." line
-    // trails the body inside the same record.
-    let mut args = vec![
-        "log".to_string(),
-        "--format=%x1e%h%x1f%aN%x1f%at%x1f%s%x1f%b".to_string(),
-    ];
+    // Which commits: the author, the range and the refs. Every read below
+    // takes the same selection, so the list stays the set the graph draws.
+    let mut selection = Vec::new();
+    if let Some(author) = author_filter {
+        selection.push(format!("--author={author}"));
+    }
+    selection.push(range.to_string());
+    // `-n` caps the union, not each ref, so widening from HEAD to every local
+    // branch returns the same number of commits and costs about the same.
+    // Empty means the repo has no local branches to name -- a detached HEAD,
+    // a clone caught mid-checkout -- where git's own default of HEAD is right.
+    selection.extend(branches.iter().cloned());
+
+    let mut args = vec!["log".to_string(), COMMIT_FORMAT.to_string()];
     if with_stat {
         // --numstat gives the per-file breakdown (for the inspector's file
         // list); --shortstat adds the "N files changed, ..." summary line the
@@ -1444,15 +1450,7 @@ pub async fn commits(
         args.push("--numstat".to_string());
         args.push("--shortstat".to_string());
     }
-    if let Some(author) = author_filter {
-        args.push(format!("--author={author}"));
-    }
-    args.push(range.to_string());
-    // `-n` caps the union, not each ref, so widening from HEAD to every local
-    // branch returns the same number of commits and costs about the same.
-    // Empty means the repo has no local branches to name -- a detached HEAD,
-    // a clone caught mid-checkout -- where git's own default of HEAD is right.
-    args.extend(branches.iter().cloned());
+    args.extend(selection.iter().cloned());
 
     let output = run_git(
         repo_path,
@@ -1460,13 +1458,285 @@ pub async fn commits(
     )
     .await;
 
-    let output = match output {
-        Some(o) if o.status.success() => o,
+    if falls_back_without_files(output.as_ref(), with_stat) {
+        return commits_lacking_files(repo_path, &selection).await;
+    }
+    match output {
+        Some(o) if o.status.success() => parse_commit_output(&String::from_utf8_lossy(&o.stdout)),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `commits` reads again around the files its stat log lacked
+/// (FZ-127): only after a stat log that ran and failed, which is how one
+/// missing file shows. One that never answered (the timeout, or no git)
+/// gives an empty list, as before: the fallback would rerun the same stat
+/// log, wait as long again, and mark commits whose files are all there.
+fn falls_back_without_files(output: Option<&std::process::Output>, with_stat: bool) -> bool {
+    with_stat && output.is_some_and(|o| !o.status.success())
+}
+
+/// The `git log` format `commits` reads. Record-separated so the (possibly
+/// multi-line) body can't be confused with field boundaries: each commit
+/// starts with RS (0x1e), fields are split by US (0x1f). Stat or raw lines
+/// trail the body inside the same record.
+const COMMIT_FORMAT: &str = "--format=%x1e%h%x1f%aN%x1f%at%x1f%s%x1f%b";
+
+/// `commits` after its stat log failed, as it does in a partial clone
+/// (FZ-126) that lacks a file one of the commits changed: a pulled commit
+/// keeps missing files too, since a pull downloads the new tip's files
+/// only. Three reads, each over `selection` or the hashes it gave:
+///
+/// 1. The log with `--raw`, which names each changed file's old and new
+///    object from the trees alone. `--no-renames`, since rename detection
+///    reads file contents.
+/// 2. `rev-list --objects --missing=print` over those commits and their
+///    parents (`^@`), `--no-walk`: every object of their trees, missing
+///    ones marked. A walk over the range would skip the trees of parents
+///    outside it, and with them the old side of its oldest commits.
+/// 3. The stat log again, `--no-walk`, for the commits whose files are all
+///    present.
+///
+/// Commits whose files are not all present get `counts_missing`. A failed
+/// first read gives an empty list, as the stat log did. A second or third
+/// read that exits non-zero marks the commits it was for; one that never
+/// answers claims nothing (`attach_counts`).
+async fn commits_lacking_files(repo_path: &Path, selection: &[String]) -> Vec<Commit> {
+    let mut args = vec![
+        "log".to_string(),
+        COMMIT_FORMAT.to_string(),
+        "--raw".to_string(),
+        "--no-renames".to_string(),
+    ];
+    args.extend(selection.iter().cloned());
+    let read = match run_git(
+        repo_path,
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+    )
+    .await
+    {
+        Some(o) if o.status.success() => {
+            parse_raw_commit_output(&String::from_utf8_lossy(&o.stdout))
+        }
         _ => return Vec::new(),
     };
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    parse_commit_output(&stdout)
+    let with_blobs: String = read
+        .iter()
+        .filter(|c| !c.blobs.is_empty())
+        .map(|c| format!("{0}\n{0}^@\n", c.commit.hash))
+        .collect();
+    let present = if with_blobs.is_empty() {
+        Some(Vec::new())
+    } else {
+        present_objects(repo_path, &with_blobs).await
+    };
+    let Some(present) = present else {
+        return attach_counts(read, None, None);
+    };
+    let complete: String = read
+        .iter()
+        .filter(|c| is_countable(c, &present))
+        .map(|c| format!("{}\n", c.commit.hash))
+        .collect();
+    let counted: Option<CountsByHash> = if complete.is_empty() {
+        Some(Default::default())
+    } else {
+        let args = [
+            "log",
+            COMMIT_FORMAT,
+            "--numstat",
+            "--shortstat",
+            "--no-walk",
+            "--stdin",
+        ];
+        match run_git_with_input(repo_path, &args, &complete).await {
+            Some(o) if o.status.success() => Some(
+                parse_commit_output(&String::from_utf8_lossy(&o.stdout))
+                    .into_iter()
+                    .map(|c| (c.hash.clone(), c))
+                    .collect(),
+            ),
+            Some(_) => Some(Default::default()),
+            None => None,
+        }
+    };
+
+    attach_counts(read, Some(&present), counted.as_ref())
+}
+
+/// Read 3's commits by hash.
+type CountsByHash = std::collections::HashMap<String, Commit>;
+
+/// Whether read 3 counts `commit`: it changes something and the clone has
+/// every file its diff reads.
+fn is_countable(commit: &RawCommit, present: &[String]) -> bool {
+    commit.changed && commit.blobs.iter().all(|b| has_object(present, b))
+}
+
+/// The fallback's commits with read 3's counts. `present` is None when
+/// read 2 never answered, `counted` None when read 3 never did (the
+/// timeout, or no git). Git then said nothing about the files, so those
+/// commits keep zero counts and stay unmarked, as a log read without
+/// stats. Any other changed commit without counts is marked.
+fn attach_counts(
+    read: Vec<RawCommit>,
+    present: Option<&[String]>,
+    counted: Option<&CountsByHash>,
+) -> Vec<Commit> {
+    read.into_iter()
+        .map(|raw| {
+            let countable = present.map(|p| is_countable(&raw, p));
+            let mut commit = raw.commit;
+            if !raw.changed {
+                return commit;
+            }
+            match (countable, counted.and_then(|c| c.get(&commit.hash))) {
+                (_, Some(stat)) => {
+                    commit.insertions = stat.insertions;
+                    commit.deletions = stat.deletions;
+                    commit.files = stat.files.clone();
+                }
+                // Git never answered about this commit's files or counts.
+                (None, None) => {}
+                (Some(true), None) if counted.is_none() => {}
+                _ => commit.counts_missing = true,
+            }
+            commit
+        })
+        .collect()
+}
+
+/// The objects present among the trees of `revs` (one revision per line),
+/// sorted for `has_object`. Empty when the read exits non-zero, which
+/// marks every commit with a changed file; None when git never answered.
+async fn present_objects(repo_path: &Path, revs: &str) -> Option<Vec<String>> {
+    let args = [
+        "rev-list",
+        "--objects",
+        "--missing=print",
+        "--no-walk",
+        "--stdin",
+    ];
+    let o = run_git_with_input(repo_path, &args, revs).await?;
+    if !o.status.success() {
+        return Some(Vec::new());
+    }
+    let mut present: Vec<String> = String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .filter(|line| !line.starts_with('?'))
+        .filter_map(|line| line.split(' ').next())
+        .filter(|oid| !oid.is_empty())
+        .map(str::to_string)
+        .collect();
+    present.sort_unstable();
+    Some(present)
+}
+
+/// Whether the object `--raw` abbreviated to `abbrev` is in `present`
+/// (sorted). Git lengthens the abbreviation of an object the clone lacks
+/// until no object it has shares it, so a prefix match is the object.
+fn has_object(present: &[String], abbrev: &str) -> bool {
+    let at = present.partition_point(|oid| oid.as_str() < abbrev);
+    present.get(at).is_some_and(|oid| oid.starts_with(abbrev))
+}
+
+/// `run_git` with `input` on stdin, for the hash lists `--stdin` reads: a
+/// long incoming range has more hashes than an argument list holds.
+async fn run_git_with_input(
+    repo_path: &Path,
+    args: &[&str],
+    input: &str,
+) -> Option<std::process::Output> {
+    use tokio::io::AsyncWriteExt;
+    let mut cmd = git_cmd(repo_path, args);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let input = input.to_string();
+    // The write runs beside the read: a full stdout pipe would stall a
+    // write that went first. Dropping stdin at its end closes the input.
+    let write = async move {
+        let _ = stdin.write_all(input.as_bytes()).await;
+    };
+    let run = async {
+        let (_, output) = tokio::join!(write, child.wait_with_output());
+        output.ok()
+    };
+    tokio::time::timeout(GIT_TIMEOUT, run).await.ok().flatten()
+}
+
+/// A commit from `git log --raw`, with what its diff touches.
+struct RawCommit {
+    commit: Commit,
+    /// Whether the diff changes anything. False for a merge, which `log`
+    /// diffs neither way, and for an empty commit.
+    changed: bool,
+    /// The abbreviated objects the diff reads: both sides of every change,
+    /// without the all-zero side of an add or delete or a submodule's
+    /// commit, which is not an object of this repo.
+    blobs: Vec<String>,
+}
+
+/// Parse `git log --raw` output in `COMMIT_FORMAT`: the raw lines leave
+/// the record before it is parsed as a commit.
+fn parse_raw_commit_output(output: &str) -> Vec<RawCommit> {
+    output
+        .split('\u{1e}')
+        .filter_map(|record| {
+            let mut changed = false;
+            let mut blobs = Vec::new();
+            let rest: Vec<&str> = record
+                .lines()
+                .filter(|line| match parse_raw_line(line) {
+                    Some(sides) => {
+                        changed = true;
+                        blobs.extend(sides.into_iter().map(str::to_string));
+                        false
+                    }
+                    None => true,
+                })
+                .collect();
+            let commit = parse_commit_record(&rest.join("\n"))?;
+            Some(RawCommit {
+                commit,
+                changed,
+                blobs,
+            })
+        })
+        .collect()
+}
+
+/// The objects one `git log --raw` line reads:
+/// `:<old mode> <new mode> <old oid> <new oid> <status>\t<path>`. Leaves
+/// out an all-zero side and a submodule's (mode 160000). None for any line
+/// that is not raw-shaped, so body text stays body.
+fn parse_raw_line(line: &str) -> Option<Vec<&str>> {
+    let (meta, path) = line.strip_prefix(':')?.split_once('\t')?;
+    let fields: Vec<&str> = meta.split(' ').collect();
+    let [old_mode, new_mode, old_oid, new_oid, status] = fields[..] else {
+        return None;
+    };
+    let is_mode = |m: &str| m.len() == 6 && m.bytes().all(|b| (b'0'..=b'7').contains(&b));
+    // An old git, or `GIT_PRINT_SHA1_ELLIPSIS`, trails an abbreviation
+    // with dots.
+    let (old_oid, new_oid) = (old_oid.trim_end_matches('.'), new_oid.trim_end_matches('.'));
+    let is_oid = |o: &str| o.len() >= 4 && o.bytes().all(|b| b.is_ascii_hexdigit());
+    if path.is_empty()
+        || status.is_empty()
+        || !(is_mode(old_mode) && is_mode(new_mode) && is_oid(old_oid) && is_oid(new_oid))
+    {
+        return None;
+    }
+    Some(
+        [(old_mode, old_oid), (new_mode, new_oid)]
+            .into_iter()
+            .filter(|(mode, oid)| *mode != "160000" && !oid.bytes().all(|b| b == b'0'))
+            .map(|(_, oid)| oid)
+            .collect(),
+    )
 }
 
 /// Commits committed since `since` on every local and remote-tracking
@@ -1500,65 +1770,69 @@ pub async fn commits_since(repo_path: &Path, since: DateTime<chrono::Utc>) -> Ve
 /// Parse the record-separated git log output (see `commits`). Each record is
 /// `hash US author US date US subject US body-and-maybe-shortstat`.
 fn parse_commit_output(output: &str) -> Vec<Commit> {
-    let mut result = Vec::new();
+    output
+        .split('\u{1e}')
+        .filter_map(parse_commit_record)
+        .collect()
+}
 
-    for record in output.split('\u{1e}') {
-        if record.trim().is_empty() {
-            continue;
-        }
-        let fields: Vec<&str> = record.splitn(5, '\u{1f}').collect();
-        if fields.len() < 4 {
-            continue;
-        }
-        let hash = fields[0].trim().to_string();
-        let author = fields[1].to_string();
-        // `%at` is unix epoch seconds; anything else means a git format we
-        // don't understand, which drops the age rather than the whole commit.
-        let date = fields[2]
-            .trim()
-            .parse::<i64>()
-            .ok()
-            .and_then(|secs| DateTime::from_timestamp(secs, 0));
-        let message = fields[3].to_string();
+/// Parse one record of `parse_commit_output`; None for an empty or
+/// malformed one.
+fn parse_commit_record(record: &str) -> Option<Commit> {
+    if record.trim().is_empty() {
+        return None;
+    }
+    let fields: Vec<&str> = record.splitn(5, '\u{1f}').collect();
+    if fields.len() < 4 {
+        return None;
+    }
+    let hash = fields[0].trim().to_string();
+    let author = fields[1].to_string();
+    // `%at` is unix epoch seconds; anything else means a git format we
+    // don't understand, which drops the age rather than the whole commit.
+    let date = fields[2]
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .and_then(|secs| DateTime::from_timestamp(secs, 0));
+    let message = fields[3].to_string();
 
-        // The 5th field is the body, possibly followed by --numstat file
-        // lines and a --shortstat summary. Pull the stats out (per-file into
-        // `files`, totals into insertions/deletions) and keep the rest as body.
-        let mut body_lines: Vec<&str> = Vec::new();
-        let mut insertions = 0;
-        let mut deletions = 0;
-        let mut files: Vec<FileStat> = Vec::new();
-        if let Some(tail) = fields.get(4) {
-            for line in tail.lines() {
-                if line.contains("changed")
-                    && (line.contains("insertion")
-                        || line.contains("deletion")
-                        || line.contains("file"))
-                {
-                    insertions = extract_stat_number(line, "insertion");
-                    deletions = extract_stat_number(line, "deletion");
-                } else if let Some(file) = parse_numstat_line(line) {
-                    files.push(file);
-                } else {
-                    body_lines.push(line);
-                }
+    // The 5th field is the body, possibly followed by --numstat file
+    // lines and a --shortstat summary. Pull the stats out (per-file into
+    // `files`, totals into insertions/deletions) and keep the rest as body.
+    let mut body_lines: Vec<&str> = Vec::new();
+    let mut insertions = 0;
+    let mut deletions = 0;
+    let mut files: Vec<FileStat> = Vec::new();
+    if let Some(tail) = fields.get(4) {
+        for line in tail.lines() {
+            if line.contains("changed")
+                && (line.contains("insertion")
+                    || line.contains("deletion")
+                    || line.contains("file"))
+            {
+                insertions = extract_stat_number(line, "insertion");
+                deletions = extract_stat_number(line, "deletion");
+            } else if let Some(file) = parse_numstat_line(line) {
+                files.push(file);
+            } else {
+                body_lines.push(line);
             }
         }
-        let body = body_lines.join("\n").trim().to_string();
-
-        result.push(Commit {
-            hash,
-            message,
-            body,
-            author,
-            date,
-            insertions,
-            deletions,
-            files,
-        });
     }
+    let body = body_lines.join("\n").trim().to_string();
 
-    result
+    Some(Commit {
+        hash,
+        message,
+        body,
+        author,
+        date,
+        insertions,
+        deletions,
+        files,
+        counts_missing: false,
+    })
 }
 
 /// Parse one `git log --numstat` line: `<added>\t<removed>\t<path>`. Binary

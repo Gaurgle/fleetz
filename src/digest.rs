@@ -394,6 +394,7 @@ pub(crate) mod tests {
             insertions: 0,
             deletions: 0,
             files: vec![],
+            counts_missing: false,
         }
     }
 

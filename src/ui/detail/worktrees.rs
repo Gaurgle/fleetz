@@ -443,6 +443,7 @@ mod tests {
             insertions: 0,
             deletions: 0,
             files: vec![],
+            counts_missing: false,
         };
         app.apply_worktree_log(read, vec![commit]);
         let text: Vec<String> = worktree_inspector_lines(&app)

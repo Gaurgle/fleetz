@@ -138,6 +138,7 @@ fn commit_template(hash: &str) -> model::Commit {
         insertions: 0,
         deletions: 0,
         files: vec![],
+        counts_missing: false,
     }
 }
 
@@ -3236,6 +3237,7 @@ fn the_inspector_on_a_commit_copies_its_message_and_its_hash() {
         insertions: 0,
         deletions: 0,
         files: vec![],
+        counts_missing: false,
     }];
     assert_eq!(
         chord(&mut app, "yy"),

@@ -723,3 +723,192 @@ fn parse_daily_fills_the_last_slot() {
     let counts = parse_daily(&out, start_day());
     assert_eq!(counts.0[crate::contributions::SLOTS - 1], 1);
 }
+
+// --- FZ-127: the log of a partial clone, read without file contents ---
+
+#[test]
+fn a_raw_line_names_both_sides_of_a_change() {
+    let line = ":100644 100644 f719efd 8510665 M\ta.txt";
+    assert_eq!(parse_raw_line(line), Some(vec!["f719efd", "8510665"]));
+}
+
+#[test]
+fn a_raw_line_leaves_out_the_empty_side_and_a_submodule() {
+    let added = ":000000 100644 0000000 af9c6fd A\tb.txt";
+    assert_eq!(parse_raw_line(added), Some(vec!["af9c6fd"]));
+    let deleted = ":100644 000000 af9c6fd 0000000 D\tb.txt";
+    assert_eq!(parse_raw_line(deleted), Some(vec!["af9c6fd"]));
+    // A submodule bump is a change with no object of this repo to read.
+    let bump = ":160000 160000 1234567 89abcde M\tvendor/lib";
+    assert_eq!(parse_raw_line(bump), Some(vec![]));
+}
+
+#[test]
+fn a_raw_line_drops_the_ellipsis_an_old_git_prints() {
+    let line = ":100644 100644 f719efd... 8510665... M\ta.txt";
+    assert_eq!(parse_raw_line(line), Some(vec!["f719efd", "8510665"]));
+}
+
+#[test]
+fn body_text_is_not_a_raw_line() {
+    for line in [
+        ": a colon first\tand a tab",
+        ":100644 100644 f719efd 8510665 M",
+        ":100644 100644 notahash 8510665 M\ta.txt",
+        ":100649 100644 f719efd 8510665 M\ta.txt",
+        "1\t0\ta.txt",
+    ] {
+        assert_eq!(parse_raw_line(line), None, "{line:?}");
+    }
+}
+
+#[test]
+fn raw_log_output_keeps_the_body_and_collects_the_changes() {
+    // As `git log --raw` prints it: body, blank line, raw lines. A merge
+    // record carries no raw line.
+    let output = "\u{1e}5f91046\u{1f}t\u{1f}1712000000\u{1f}four\u{1f}Why.\n\n:100644 100644 f719efd 8510665 M\ta.txt\n:000000 100644 0000000 af9c6fd A\tb.txt\n\u{1e}9f1acad\u{1f}t\u{1f}1712000000\u{1f}merge\u{1f}\n";
+    let read = parse_raw_commit_output(output);
+    assert_eq!(read.len(), 2);
+    assert_eq!(read[0].commit.hash, "5f91046");
+    assert_eq!(read[0].commit.body, "Why.");
+    assert!(read[0].changed);
+    assert_eq!(read[0].blobs, ["f719efd", "8510665", "af9c6fd"]);
+    assert_eq!(read[1].commit.message, "merge");
+    assert!(!read[1].changed);
+    assert!(read[1].blobs.is_empty());
+}
+
+#[test]
+fn an_abbreviated_object_is_found_by_its_prefix() {
+    let present = vec![
+        "5626abf0f72e58d7a153368ba57db4c673c0e171".to_string(),
+        "af9c6fd168ea28cf99aa2c2dd9057a8b720e2262".to_string(),
+    ];
+    assert!(has_object(&present, "5626abf"));
+    assert!(has_object(&present, "af9c6fd168"));
+    assert!(!has_object(&present, "f719efd"), "past the end");
+    assert!(
+        !has_object(&present, "5626abe"),
+        "sorts before a present one"
+    );
+    assert!(!has_object(&present, "8510665"), "between two present ones");
+    assert!(!has_object(&[], "5626abf"));
+}
+
+/// A finished git process's output with this exit code.
+fn exited(code: i32) -> std::process::Output {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::Output {
+        status: std::process::ExitStatus::from_raw(code << 8),
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    }
+}
+
+/// FZ-127 rework: a stat log that never answered (the timeout, or no git)
+/// gives an empty list as before; the fallback would rerun it, wait as
+/// long, and mark commits whose files are all there.
+#[test]
+fn only_a_stat_log_that_ran_and_failed_falls_back() {
+    assert!(falls_back_without_files(Some(&exited(128)), true));
+    assert!(!falls_back_without_files(None, true), "git never answered");
+    assert!(!falls_back_without_files(Some(&exited(0)), true));
+    assert!(!falls_back_without_files(Some(&exited(128)), false));
+}
+
+/// A fallback commit as read 1 gives it: no counts yet.
+fn raw_commit(hash: &str, changed: bool, blobs: &[&str]) -> RawCommit {
+    RawCommit {
+        commit: Commit {
+            hash: hash.to_string(),
+            message: String::new(),
+            body: String::new(),
+            author: String::new(),
+            date: None,
+            insertions: 0,
+            deletions: 0,
+            files: vec![],
+            counts_missing: false,
+        },
+        changed,
+        blobs: blobs.iter().map(|b| b.to_string()).collect(),
+    }
+}
+
+/// The commits `has` (all its files here), `lacks` (one missing) and
+/// `merge` (no diff).
+fn fallback_read() -> Vec<RawCommit> {
+    vec![
+        raw_commit("has", true, &["5626abf"]),
+        raw_commit("lacks", true, &["5626abf", "f719efd"]),
+        raw_commit("merge", false, &[]),
+    ]
+}
+
+fn present() -> Vec<String> {
+    vec!["5626abf0f72e58d7a153368ba57db4c673c0e171".to_string()]
+}
+
+fn marks(list: &[Commit]) -> Vec<(&str, bool)> {
+    list.iter()
+        .map(|c| (c.hash.as_str(), c.counts_missing))
+        .collect()
+}
+
+#[test]
+fn read_3_counts_a_commit_and_the_rest_are_marked() {
+    let mut stat = raw_commit("has", true, &[]).commit;
+    (stat.insertions, stat.deletions) = (3, 1);
+    stat.files = vec![FileStat {
+        path: "a.txt".to_string(),
+        added: 3,
+        removed: 1,
+    }];
+    let counted = CountsByHash::from([("has".to_string(), stat)]);
+
+    let list = attach_counts(fallback_read(), Some(&present()), Some(&counted));
+
+    assert_eq!(
+        marks(&list),
+        [("has", false), ("lacks", true), ("merge", false)]
+    );
+    assert_eq!((list[0].insertions, list[0].deletions), (3, 1));
+    assert_eq!(list[0].files.len(), 1);
+}
+
+/// Read 3 exited non-zero: as reviewed, its commits are marked.
+#[test]
+fn a_read_3_that_failed_marks_its_commits() {
+    let list = attach_counts(
+        fallback_read(),
+        Some(&present()),
+        Some(&CountsByHash::new()),
+    );
+    assert_eq!(
+        marks(&list),
+        [("has", true), ("lacks", true), ("merge", false)]
+    );
+}
+
+/// FZ-127 rework: read 3 never answered, so `has`, whose files are all
+/// here, is not claimed to lack them. `lacks` still does.
+#[test]
+fn a_read_3_that_never_answered_marks_only_commits_lacking_files() {
+    let list = attach_counts(fallback_read(), Some(&present()), None);
+    assert_eq!(
+        marks(&list),
+        [("has", false), ("lacks", true), ("merge", false)]
+    );
+    assert_eq!((list[0].insertions, list[0].deletions), (0, 0));
+}
+
+/// FZ-127 rework: read 2 never answered, so nothing is known about any
+/// file and no commit is marked.
+#[test]
+fn a_read_2_that_never_answered_marks_nothing() {
+    let list = attach_counts(fallback_read(), None, None);
+    assert_eq!(
+        marks(&list),
+        [("has", false), ("lacks", false), ("merge", false)]
+    );
+}
