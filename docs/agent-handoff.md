@@ -34,10 +34,10 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
   timeout follow-up taken before merge (ruling 2), worker opus/high
   running, then re-review. Base `6a5f394`, branch
   `feat/fz-127-log-without-stats`, worktree `.claude/worktrees/fz-127`.
-- FZ-129 (#183) Review since 12-10 13:50 on his "you can do more
-  tickets in parallel if it fits" (13:17): worker done (opus/medium,
-  9 min, 70k), diff `54a943acd2b8` in scope, no golden change,
-  reviewer opus/medium running. Base `be0de2d`, branch
+- FZ-129 (#183) rework round 1 since 12-10 14:05 on his "you can do
+  more tickets in parallel if it fits" (13:17): review 1 of
+  `54a943acd2b8` needs change on one README sentence only, code
+  accepted; worker opus/medium on it, then re-review. Base `be0de2d`, branch
   `feat/fz-129-print-commit-cap`, worktree `.claude/worktrees/fz-129`;
   rulings 1 and 2 on #183 (bash repoz's own cap is his).
 - Wait on his word: the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
