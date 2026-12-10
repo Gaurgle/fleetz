@@ -29,10 +29,12 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-126 (#184) Done, merged `41fc9c4` 12-10 12:46 (log). No
-  release until FZ-127 (#185) lands: `--numstat` fails on an
-  incoming commit that adds files. Worktree swept once `main` CI is
-  green.
+- FZ-127 (#185) In progress since 12-10 13:10 on his "yes" to
+  "Dispatch FZ-127 now?": worker opus/high running, base `6a5f394`,
+  branch `feat/fz-127-log-without-stats`, worktree
+  `.claude/worktrees/fz-127`; record and ruling 1 (counts missing
+  for any commit whose files the clone lacks, new
+  `Commit.counts_missing`) on #185. No release before it lands.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
 - App split complete (`app.rs` 685 lines); the survey landed `9edeea5`
   (log, "Survey after the app-split batch": next seams G1 `git.rs`,
@@ -51,8 +53,8 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Ask whether FZ-127 (#185) runs next (the design's order, and the
-release waits on it); FZ-128 (#186) and FZ-129 (#183, M2) wait (all
-four on the board since 12-10). Nothing is dispatched. Owed to him:
+Finish FZ-127: scope check, review, commit, CI, verify, gate, merge.
+Then ask whether FZ-128 (#186) runs next; FZ-129 (#183, M2) waits.
+FZ-128's "not pulled" wording is his call (ruling 1 on #185). Owed:
 the waiting tickets explained one by one (FZ-100, FZ-102, FZ-97,
 FZ-114; "the build label" is untraceable, ask).
