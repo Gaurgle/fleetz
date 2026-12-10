@@ -7,11 +7,12 @@ owner's dated words and the practical notes. Also read `release-plan.md`.
 
 ## Current lead
 
-Baton released 2026-11-19 19:35 CET by session `0dbccbeb`
-(`claude-fable-5-1`, at-a) on his "we can stop for today after the
-worker and/or ticket is finished". No agent running. `main` at
-`159af0c`: the 0.7.0 bump (one commit, the last before the tag) on
-top of the version label merge `15acc3f`; the tag is his.
+Session `4ebb943a` (`claude-fable-5-1`, at-a) took over 2026-12-10
+11:20 CET on his "continue"; the 11-19 baton was released, no agent
+or other lead running, no worktrees. `main` at `0bfebf8`, clean,
+equal to `origin/main`: `v0.7.0` tagged at `159af0c`, then his own
+commits (fetch filter design, FZ-126 to 129 filed, quit y/n) and
+`98a5b24` (strip levels, 12-05). `Cargo.toml` still `0.7.0`.
 
 ## Standing authority
 
@@ -47,9 +48,9 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Nothing is authorized. He tags `v0.7.0` on `159af0c` when he wants
-the release (`release.yml` publishes; notes from
-`scripts/release-notes.sh`). Owed to him: the waiting tickets
-explained one by one (FZ-100, FZ-102, FZ-97, FZ-114; "the build
-label" is untraceable, ask). Refactoring stopped on his word; FZ-125
-in Backlog. `cargo install` again for the label and the version.
+Nothing is dispatched or authorized. FZ-126 to 128 (#184 to #186,
+M1, in that order; design `fetch-size-filter-design.md`) and FZ-129
+(#183, M2) were filed 12-08 but are not on the board yet; the plan
+says FZ-97 (#154) is still the next ticket he named. Owed to him: the
+waiting tickets explained one by one (FZ-100, FZ-102, FZ-97, FZ-114;
+"the build label" is untraceable, ask). FZ-125 in Backlog.
