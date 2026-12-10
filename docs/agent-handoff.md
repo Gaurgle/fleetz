@@ -7,12 +7,12 @@ owner's dated words and the practical notes. Also read `release-plan.md`.
 
 ## Current lead
 
-Session `4ebb943a` (`claude-fable-5-1`, at-a) took over 2026-12-10
-11:20 CET on his "continue"; the 11-19 baton was released, no agent
-or other lead running, no worktrees. `main` now at `41fc9c4` (the
-FZ-126 merge) on top of his own commits since `v0.7.0` at `159af0c`
-(fetch filter design, FZ-126 to 129 filed, quit y/n) and `98a5b24`
-(strip levels, 12-05). `Cargo.toml` still `0.7.0`; bump class his.
+Baton released 2026-12-10 13:55 CET by session `4ebb943a`
+(`claude-fable-5-1`, at-a, took over 11:20 on his "continue"):
+retired by automatic handoff at 75% context. No worker, reviewer or
+background command running; `main` CI green.
+`main` at `6e86267` (the FZ-127 merge) after FZ-126 `41fc9c4` and
+FZ-129 `10b4065` today. `Cargo.toml` still `0.7.0`; bump class his.
 
 ## Standing authority
 
@@ -29,17 +29,11 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-127 (#185) review 2 since 12-10 14:15 on his "yes" to "Dispatch
-  FZ-127 now?": review 1 of `4613bb7ea9e5` accepted, the timeout
-  follow-up reworked (ruling 2), diff `a3a586dc0a0a` in scope,
-  reviewer opus/high running. Base `6a5f394`, branch
-  `feat/fz-127-log-without-stats`, worktree `.claude/worktrees/fz-127`.
-- FZ-129 (#183) accepted 12-10 14:15 on his "you can do more tickets
-  in parallel if it fits" (13:17): review 2 accepted `6d125a256df9`,
-  commit `e7f45f6` pushed, CI 48547926719 and the combined check on
-  `878fe08` running; then gate and merge. Base `be0de2d`, branch
-  `feat/fz-129-print-commit-cap`, worktree `.claude/worktrees/fz-129`;
-  rulings 1 to 3 on #183 (bash repoz's own cap is his).
+- FZ-126 (#184), FZ-129 (#183) and FZ-127 (#185) Done 12-10 (log,
+  records on the issues). `main` CI 48549387764 green, worktrees
+  swept, no branch left. His parallel word of 13:17 ("you can do
+  more tickets in parallel if it fits") was given to this session;
+  the successor asks before reading it as standing.
 - Wait on his word: the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
   FZ-114 (#171, not on the board), FZ-125 (#182), the survey seams
   (log, "Survey after the app-split batch"); FZ-83, FZ-95 follow-ups.
@@ -51,10 +45,10 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Finish FZ-127 and FZ-129: scope check, review, commit, CI, verify,
-gate, merge (FZ-129 may stop at Ready to integrate if a golden
-recording changes). Then FZ-128 (#186, blocked on FZ-127) and FZ-97
-(#154) as worker slots free, under his parallel word of 13:17.
-FZ-128 says `not downloaded` (his word 12-10 13:15, on #186). Owed:
-the waiting tickets explained one by one ("the build label" is
-untraceable, ask).
+Successor: nothing is running or owed to CI; ask him before
+dispatching. Candidates he has named: FZ-128 (#186,
+unblocked by FZ-127, text `not downloaded`, his word 12-10 13:15)
+and FZ-97 (#154). Release note: FZ-126 and FZ-127 both landed, so
+the "no release between them" hold is over; the bump class is his
+(a new flag `--commits` and a model field). Owed: the waiting
+tickets explained one by one ("the build label" is untraceable).

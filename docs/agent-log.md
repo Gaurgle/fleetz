@@ -291,6 +291,52 @@ first (from `git log --merges main`).
 
 ### 2026-12-10
 
+- **#185 (FZ-127), commit log survives files a partial clone
+  lacks.** Dispatched 13:05 on his "yes" to "Dispatch FZ-127 now?",
+  merged `6e86267` at 13:48 CET. Base `6a5f394`, commit `1d3bfe5`:
+  new `Commit.counts_missing`; when the stat log ran and failed,
+  `commits_lacking_files` reads the range with `--raw --no-renames`,
+  finds missing blobs with one `rev-list --objects --missing=print
+  --no-walk --stdin` over each commit and its parents, and reads
+  stats once more for commits whose files are all present; 1 git
+  call on a full clone, 4 in the fallback; a timed-out log stays an
+  empty list. Ruling 1 widened the design's "incoming commits" to
+  any commit whose files the clone lacks (a fast-forward pull leaves
+  intermediate commits without blobs; the worker's probe confirmed
+  it), which made him change FZ-128's text to `not downloaded`.
+  Review 1 (opus/high) accepted with a low follow-up taken before
+  merge (a `None` from the stat log entered the fallback and would
+  mislabel a full clone); review 2 accepted `a3a586dc0a0a`. Ruling
+  3: a non-zero read 3 keeps marking. Follow-ups: `git.rs` 2,900
+  lines (G1, a `git/log.rs` seam); the fallback's rev-list cost on
+  very large trees; FZ-129's cap into `git::commits`. Remember at
+  the end: the fact went to `fetch-size-filter-design.md` decision 4.
+  - FZ-127: review accepted first; fix cycles 1; owner decisions 1;
+    worker 24; review 14; models hard/hard; usage 190,922; 92,763
+
+- **#183 (FZ-129), print mode lists the newest 10 commits per
+  range.** Dispatched 13:25 beside FZ-127 on his "you can do more
+  tickets in parallel if it fits" (13:17), merged `10b4065` at 13:45
+  CET. Base `be0de2d`, commit `e7f45f6`: `--commits <N|all>`
+  (default 10, `requires = "print"`), `Report.commits`,
+  `range_lines` passing `-{n}` as the range and the real range in
+  the refs slot of `git::commits` so FZ-127's parallel edit of that
+  function stayed untouched (ruling 1), `Layout::more` for
+  `… and N more` from the row's behind or ahead count, README row.
+  Review 1 (opus/medium) needs change on the README sentence only
+  (with `--author` N counts every author's rest and the line shows
+  only when the cap was hit); review 2 accepted `6d125a256df9`. No
+  golden recording changed, so bash repoz's own cap stays his.
+  Follow-up: the cap into `git::commits` as a parameter now that
+  both tickets land. Remember at the end: nothing to keep.
+  - Observed, out of scope: `README.md:502`: the comparison sentence
+    calls `-r`, `-s` and `--no-glyphs` repoz-only, but fleetz
+    `--print` accepts them, and README does not document `--print`
+    or its flags.
+  - FZ-129: review changes 1; fix cycles 1; owner decisions 0;
+    worker 10; review 5; models standard/standard; usage 72,268;
+    38,944
+
 - **#184 (FZ-126), fetch without file contents, never download
   lazily.** Dispatched 11:40 on his "yes on both counts" (11:30,
   FZ-126 named as the first ticket), merged `41fc9c4` at 12:46 CET.
