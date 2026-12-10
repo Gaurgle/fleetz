@@ -24,7 +24,10 @@ pub(crate) const FETCH_STALL_LIMIT: std::time::Duration = std::time::Duration::f
 /// Build a hardened git command: no optional locks (polling must not take
 /// index.lock and fight editors), no terminal prompts (a fetch that wants
 /// credentials fails instead of hanging), C locale (parsers match English
-/// words like "insertion"), no color, stdin closed.
+/// words like "insertion"), no color, stdin closed. No lazy fetch (FZ-126):
+/// a filtered fetch leaves file contents out, and a log, stat or diff that
+/// needs one fails rather than download it. git before 2.44 (and the
+/// security releases that carried it back) ignores the variable.
 fn git_cmd(repo_path: &Path, args: &[&str]) -> Command {
     let mut c = Command::new("git");
     c.arg("--no-optional-locks")
@@ -35,6 +38,7 @@ fn git_cmd(repo_path: &Path, args: &[&str]) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "")
         .env("LC_ALL", "C")
+        .env("GIT_NO_LAZY_FETCH", "1")
         .stdin(Stdio::null())
         .kill_on_drop(true);
     c
@@ -328,6 +332,12 @@ enum FetchRun {
 /// (`quiet_would_hide`).
 const FETCH_ARGS: &[&str] = &["fetch", "--progress", "--prune"];
 
+/// Commits and trees, no file contents (FZ-126,
+/// `docs/fetch-size-filter-design.md`). The first such fetch makes the clone
+/// partial (`remote.<name>.promisor`). A server that ignores filters sends
+/// everything, which the cap still bounds.
+const FETCH_FILTER: &str = "--filter=blob:none";
+
 /// The longest git error line kept as a failure's detail.
 const FETCH_DETAIL_MAX: usize = 160;
 
@@ -525,20 +535,28 @@ async fn configured_ssh_command(repo_path: &Path) -> Option<String> {
 /// when given. `-c` rather than `GIT_SSH_COMMAND` on the child: git ranks a
 /// `GIT_SSH_COMMAND` in its environment above any `core.sshCommand`, so a
 /// user's variable wins even if the decision above misread it, where a
-/// variable set by fleetz would replace theirs.
+/// variable set by fleetz would replace theirs. Always filtered
+/// (`FETCH_FILTER`).
 fn fetch_cmd(repo_path: &Path, ssh_command: Option<&str>) -> Command {
     let ssh_config = ssh_command.map(|ssh| format!("core.sshCommand={ssh}"));
-    let mut args: Vec<&str> = Vec::with_capacity(FETCH_ARGS.len() + 2);
+    let mut args: Vec<&str> = Vec::with_capacity(FETCH_ARGS.len() + 3);
     if let Some(config) = &ssh_config {
         args.extend(["-c", config.as_str()]);
     }
     args.extend(FETCH_ARGS);
+    args.push(FETCH_FILTER);
     git_cmd(repo_path, &args)
 }
 
 /// The fetch command for this repo, with the ssh options unless the user's
-/// environment or git config already names an ssh command.
+/// environment or git config already names an ssh command. A repo whose
+/// default remote is not a configured remote with a URL (none, `.` or a
+/// URL in `branch.<x>.remote`) gets the plain fetch it had before the
+/// filter (`has_default_fetch_remote`).
 async fn prepared_fetch_cmd(repo_path: &Path) -> Command {
+    if !has_default_fetch_remote(repo_path).await {
+        return git_cmd(repo_path, FETCH_ARGS);
+    }
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
     let configured = configured_ssh_command(repo_path).await;
     let ssh_command = fetch_ssh_command(
@@ -1117,11 +1135,100 @@ fn parse_branch_refs(output: &str) -> (Vec<RefId>, Option<String>) {
     (refs, head)
 }
 
+/// A remote as `git remote -v` lists it.
+struct ListedRemote {
+    name: String,
+    /// Whether it has a fetch URL. git cannot fetch a remote without one.
+    has_url: bool,
+}
+
+/// The remotes `git remote -v` lists. `None` when git fails or times out.
+async fn listed_remotes(repo_path: &Path) -> Option<Vec<ListedRemote>> {
+    let output = run_git(repo_path, &["remote", "-v"]).await?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut remotes: Vec<ListedRemote> = Vec::new();
+    // `<name>\t<url> (fetch)`, with ` [<filter>]` on a promisor, and
+    // `<name>\t<url> (push)`; a remote with no URL is `<name>\t` alone.
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let (name, rest) = line.split_once('\t').unwrap_or((line, ""));
+        if name.is_empty() {
+            continue;
+        }
+        let has_url = rest.contains(" (fetch)");
+        match remotes.iter_mut().find(|r| r.name == name) {
+            Some(known) => known.has_url |= has_url,
+            None => remotes.push(ListedRemote {
+                name: name.to_string(),
+                has_url,
+            }),
+        }
+    }
+    Some(remotes)
+}
+
 /// Whether the repo has at least one remote configured.
 async fn has_remotes(repo_path: &Path) -> bool {
-    run_git(repo_path, &["remote"]).await.is_some_and(|o| {
-        o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty()
-    })
+    listed_remotes(repo_path)
+        .await
+        .is_some_and(|remotes| !remotes.is_empty())
+}
+
+/// Whether a bare `git fetch` fetches a configured remote. git resolves its
+/// default as `branch.<current>.remote`, else the only remote, else
+/// `origin`. Two cases leave none:
+///
+/// - The name is not a remote with a URL: no remotes, several and no
+///   `origin`, a detached HEAD among several. `git fetch --filter` then
+///   fails (`--filter can only be used with the remote configured in
+///   extensions.partialclone`, git 2.39.5, run).
+/// - A branch tracks a local branch (`branch.<x>.remote = .`) or a URL: git
+///   fetches `.` or that URL, and a filtered fetch writes
+///   `remote.<that>.promisor` into the user's config.
+///
+/// The plain fetch does what it did before the filter in both. True when
+/// git fails or times out, so the filtered fetch runs and reports its own
+/// error.
+async fn has_default_fetch_remote(repo_path: &Path) -> bool {
+    let Some(remotes) = listed_remotes(repo_path).await else {
+        return true;
+    };
+    if remotes.is_empty() {
+        return false;
+    }
+    let Some(branch_remote) = current_branch_remote(repo_path).await else {
+        return true;
+    };
+    let default = match (branch_remote, remotes.as_slice()) {
+        (Some(name), _) => name,
+        (None, [only]) => only.name.clone(),
+        (None, _) => "origin".to_string(),
+    };
+    remotes.iter().any(|r| r.name == default && r.has_url)
+}
+
+/// `branch.<current>.remote`, `Some(None)` at a detached HEAD or with the
+/// key unset, `None` when git fails or times out.
+async fn current_branch_remote(repo_path: &Path) -> Option<Option<String>> {
+    // `symbolic-ref -q` and `config --get` exit 1 for "detached" and "unset".
+    let says_no = |output: &std::process::Output| output.status.code() == Some(1);
+    let head = run_git(repo_path, &["symbolic-ref", "-q", "HEAD"]).await?;
+    if says_no(&head) {
+        return Some(None);
+    }
+    let head = String::from_utf8_lossy(&head.stdout);
+    let branch = head.trim().strip_prefix("refs/heads/")?;
+    let key = format!("branch.{branch}.remote");
+    let remote = run_git(repo_path, &["config", "--get", &key]).await?;
+    if says_no(&remote) {
+        return Some(None);
+    }
+    if !remote.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&remote.stdout);
+    Some(Some(name.trim_end_matches('\n').to_string()))
 }
 
 /// Count commits on `branch` not reachable from any remote-tracking ref.

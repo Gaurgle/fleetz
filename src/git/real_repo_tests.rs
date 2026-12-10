@@ -953,6 +953,263 @@ fn fetched_clone(tag: &str) -> (PathBuf, PathBuf) {
     (upstream, dir)
 }
 
+// --- FZ-126 (#184): fetch history without file contents, never download
+// lazily (docs/fetch-size-filter-design.md, decisions 1 and 3) ---
+
+/// The size of the file `filtered_clone` adds upstream.
+const BIG_FILE_BYTES: usize = 20 * 1024 * 1024;
+
+/// A clone of an upstream that honours filters (`uploadpack.allowFilter`),
+/// reached by a `file://` URL so the fetch goes through upload-pack, and
+/// one upstream commit the clone has not fetched: a 20 MB file of noise,
+/// which no compression shrinks. Returns the upstream and the clone.
+fn filtered_clone(tag: &str) -> (PathBuf, PathBuf) {
+    let upstream = temp_repo(&format!("{tag}_up"));
+    sh(
+        &upstream,
+        &["git", "config", "uploadpack.allowFilter", "true"],
+    );
+    let dir = std::env::temp_dir().join(format!("fleetz_it_{tag}_down_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let url = format!("file://{}", upstream.to_string_lossy());
+    let to = dir.to_string_lossy().into_owned();
+    sh(&std::env::temp_dir(), &["git", "clone", "-q", &url, &to]);
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let noise: Vec<u8> = (0..BIG_FILE_BYTES)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        })
+        .collect();
+    std::fs::write(upstream.join("big.bin"), noise).unwrap();
+    sh(&upstream, &["git", "add", "big.bin"]);
+    sh(&upstream, &["git", "commit", "-q", "-m", "big"]);
+    (upstream, dir)
+}
+
+/// The pack files in a clone's object store, by name, with their sizes.
+fn packs(dir: &Path) -> Vec<(String, u64)> {
+    let pack_dir = repo_dirs(dir).unwrap().common_dir.join("objects/pack");
+    let mut packs: Vec<(String, u64)> = std::fs::read_dir(pack_dir)
+        .unwrap()
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let name = e.file_name().into_string().ok()?;
+            name.ends_with(".pack")
+                .then(|| (name, e.metadata().map(|m| m.len()).unwrap_or(0)))
+        })
+        .collect();
+    packs.sort();
+    packs
+}
+
+/// Whether this git honours `GIT_NO_LAZY_FETCH`: 2.44 and later, and the
+/// security releases that carried it back (2.39.4, 2.40.2, 2.41.1, 2.42.2,
+/// 2.43.4). Apple git 2.39.5 honours it (run 2026-12-10).
+fn git_honours_no_lazy_fetch() -> bool {
+    let out = StdCommand::new("git")
+        .arg("--version")
+        .output()
+        .expect("git");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut parts = text
+        .split_whitespace()
+        .nth(2)
+        .unwrap_or("")
+        .split('.')
+        .map(|p| p.parse::<u32>().unwrap_or(0));
+    let (major, minor, patch) = (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    );
+    let backport = match minor {
+        39 => Some(4),
+        40 => Some(2),
+        41 => Some(1),
+        42 => Some(2),
+        43 => Some(4),
+        _ => None,
+    };
+    major > 2 || (major == 2 && (minor >= 44 || backport.is_some_and(|p| patch >= p)))
+}
+
+/// The bytes under `dir`, recursively.
+fn tree_bytes(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => tree_bytes(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+/// FZ-126, criterion 1: a fetch of a 20 MB file upstream receives the
+/// commit and its tree but not the file, and the behind count still sees
+/// the commit. Received bytes are the growth of the clone's object store,
+/// loose objects included: git unpacks a fetch of under 100 objects
+/// (`fetch.unpackLimit`) rather than keep its pack.
+#[tokio::test]
+async fn a_fetch_receives_history_without_file_contents() {
+    let (upstream, dir) = filtered_clone("filtered");
+    let objects = repo_dirs(&dir).unwrap().common_dir.join("objects");
+    let before = tree_bytes(&objects);
+
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded);
+
+    let received = tree_bytes(&objects).saturating_sub(before);
+    eprintln!("fetch received {received} bytes into the object store");
+    assert!(received < 1024 * 1024, "received {received} bytes");
+    let main = branch_statuses(&dir).await;
+    let main = main.iter().find(|b| b.name == "main").expect("main");
+    assert_eq!(main.behind, 1, "{main:?}");
+
+    std::fs::remove_dir_all(&upstream).ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-126: a repo with no remote still fetches cleanly. `--filter` there
+/// is fatal, so the load and the sweep would show every local-only repo as
+/// a failed fetch.
+#[tokio::test]
+async fn a_fetch_in_a_repo_without_a_remote_succeeds() {
+    let dir = temp_repo("noremote_fetch");
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-126: a branch that tracks a local branch (`branch.<x>.remote = .`)
+/// makes `.` git's default remote. A filtered fetch from `.` would write
+/// `remote...promisor` into the user's config and list `.` as a remote, so
+/// the fetch stays plain.
+#[tokio::test]
+async fn a_fetch_on_a_branch_tracking_a_local_branch_leaves_the_config_alone() {
+    let (upstream, dir) = fetched_clone("tracklocal");
+    sh(&dir, &["git", "branch", "-q", "--track", "feat", "main"]);
+    sh(&dir, &["git", "checkout", "-q", "feat"]);
+
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded);
+
+    let dot = run_git(&dir, &["config", "--get-regexp", r"^remote\.\.\."])
+        .await
+        .expect("git ran");
+    assert_eq!(String::from_utf8_lossy(&dot.stdout), "");
+    let remotes = run_git(&dir, &["remote"]).await.expect("git ran");
+    assert_eq!(String::from_utf8_lossy(&remotes.stdout), "origin\n");
+
+    std::fs::remove_dir_all(&upstream).ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-126: a remote with no URL (`remote.<x>.fetch` alone) is listed by
+/// `git remote` but git cannot fetch it, so as the only remote it is no
+/// default and the fetch stays plain.
+#[tokio::test]
+async fn a_fetch_whose_only_remote_has_no_url_succeeds() {
+    let dir = temp_repo("nourl_fetch");
+    let refspec = "+refs/heads/*:refs/remotes/nourl/*";
+    sh(&dir, &["git", "config", "remote.nourl.fetch", refspec]);
+
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded);
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-126: after the first filtered fetch the remote is a promisor and
+/// `git remote -v` prints its fetch line as `<url> (fetch) [blob:none]`.
+/// It is still the default remote, so the next fetch stays filtered.
+#[tokio::test]
+async fn a_promisor_remote_is_still_the_default_fetch_remote() {
+    let dir = temp_repo("promisor_default");
+    sh(&dir, &["git", "remote", "add", "origin", "file:///nowhere"]);
+    sh(&dir, &["git", "config", "remote.origin.promisor", "true"]);
+    let filter = "remote.origin.partialclonefilter";
+    sh(&dir, &["git", "config", filter, "blob:none"]);
+
+    assert!(has_default_fetch_remote(&dir).await);
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A repo with an upstream added twice, as `a` and `b`, neither named
+/// `origin`. Returns the upstream and the repo.
+fn two_remotes_no_origin(tag: &str) -> (PathBuf, PathBuf) {
+    let upstream = temp_repo(&format!("{tag}_up"));
+    sh(
+        &upstream,
+        &["git", "config", "uploadpack.allowFilter", "true"],
+    );
+    let dir = temp_repo(tag);
+    let url = format!("file://{}", upstream.to_string_lossy());
+    sh(&dir, &["git", "remote", "add", "a", &url]);
+    sh(&dir, &["git", "remote", "add", "b", &url]);
+    (upstream, dir)
+}
+
+/// FZ-126: with two remotes, neither `origin`, and no
+/// `branch.<current>.remote`, git has no default remote and refuses
+/// `--filter`, where a plain fetch does nothing and succeeds. Both on a
+/// branch and at a detached HEAD.
+#[tokio::test]
+async fn a_fetch_with_no_default_remote_succeeds() {
+    let (upstream, dir) = two_remotes_no_origin("nodefault");
+
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded, "on main");
+    sh(&dir, &["git", "checkout", "-q", "--detach"]);
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded, "detached");
+
+    std::fs::remove_dir_all(&upstream).ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-126: `branch.<current>.remote` gives git a default remote among
+/// several, so that fetch is filtered and makes the remote a promisor.
+#[tokio::test]
+async fn a_fetch_from_the_branch_remote_is_filtered() {
+    let (upstream, dir) = two_remotes_no_origin("branchremote");
+    sh(&dir, &["git", "config", "branch.main.remote", "a"]);
+
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded);
+
+    let promisor = run_git(&dir, &["config", "--get", "remote.a.promisor"])
+        .await
+        .expect("git ran");
+    assert_eq!(String::from_utf8_lossy(&promisor.stdout).trim(), "true");
+
+    std::fs::remove_dir_all(&upstream).ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-126, criterion 2: after a filtered fetch, a git call that needs the
+/// missing file fails instead of downloading it, so the clone gains no
+/// pack. Needs a git that honours `GIT_NO_LAZY_FETCH`; an older one
+/// downloads the file, which is what fleetz cannot prevent there.
+#[tokio::test]
+async fn a_git_call_needing_a_missing_file_fails_without_downloading_it() {
+    if !git_honours_no_lazy_fetch() {
+        eprintln!("SKIP: this git ignores GIT_NO_LAZY_FETCH, no-download unchecked");
+        return;
+    }
+    let (upstream, dir) = filtered_clone("nolazy");
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded);
+    let before = packs(&dir);
+
+    let out = run_git(&dir, &["log", "-1", "--numstat", "origin/main"])
+        .await
+        .expect("git ran");
+
+    assert!(!out.status.success(), "the numstat read the missing file");
+    assert_eq!(packs(&dir), before, "the call downloaded a pack");
+
+    std::fs::remove_dir_all(&upstream).ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// Point `origin` somewhere that is not a repository.
 fn break_origin(dir: &Path) {
     let missing = dir.join("no-such-remote").to_string_lossy().into_owned();

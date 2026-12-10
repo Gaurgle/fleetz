@@ -202,6 +202,16 @@ remote URL in the repo pane is drawn without credentials too (all userinfo,
 user and password, except for ssh remotes, whose login name stays and only a
 password goes).
 
+fleetz fetches history without file contents (`git fetch
+--filter=blob:none`): commits and trees arrive, file contents do not. A big
+push upstream therefore costs little to see. The first such fetch makes the
+clone partial: git sets `remote.<name>.promisor` and
+`remote.<name>.partialclonefilter` in the clone's config. Your own `git pull`,
+`git checkout` or `git diff` then downloads the files it needs at that moment,
+so a pull after a big push still takes its time. fleetz never downloads them
+itself: it runs git with `GIT_NO_LAZY_FETCH=1`. `f` lifts the size cap, not
+the filter.
+
 A fetch runs as long as git keeps reporting progress, however big it is; while
 it runs, the row says how much has arrived, `fetching 312 MB`. One that reports
 nothing for 30 seconds is stopped together with every process it started

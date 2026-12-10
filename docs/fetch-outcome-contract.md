@@ -232,3 +232,26 @@ userinfo never appearing in the detail.
      last progress of a fetch they wait on, not after they started: an `f`
      on a big repo can run well past 180 s and still owes its "N of M
      fetches failed" line.
+5. **2026-12-10, history without file contents** (FZ-126,
+   [#184](https://github.com/Gaurgle/fleetz/issues/184), the design
+   [`fetch-size-filter-design.md`](fetch-size-filter-design.md), decisions
+   1 to 3 and 5, accepted by Andreas). Every fetch passes
+   `--filter=blob:none`: launch, `R`, the watch sweep, a moved remote, the
+   recovery refetch of amendment 1, `f` and `F`. The server sends commits
+   and trees and leaves out file contents. The first filtered fetch makes
+   the clone partial (`remote.<name>.promisor`,
+   `remote.<name>.partialclonefilter`). Every git command fleetz runs sets
+   `GIT_NO_LAZY_FETCH=1`, so a log, stat or diff that needs a missing file
+   fails and downloads nothing; git before 2.44, except the security
+   releases that carried the variable back (2.39.4 on), ignores it. The cap
+   of amendment 4 stays as a backstop for a server that ignores the filter
+   and sends everything. `f` lifts the cap, not the filter. The filter is
+   used only when git's default remote is a configured remote with a URL.
+   git resolves the default as `branch.<current>.remote`, else the only
+   remote, else `origin`. A repo with no remote, two remotes neither named
+   `origin` at a detached HEAD, or a lone remote with no URL has none: git
+   refuses `--filter` there, and the plain fetch reaches nothing anyway. A
+   branch that tracks a local branch (`branch.<x>.remote = .`) or a URL
+   makes git fetch `.` or that URL: a filtered fetch would write
+   `remote.<that>.promisor` into the user's config, so the fetch stays
+   plain, as before this amendment.
