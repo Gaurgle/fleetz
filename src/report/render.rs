@@ -268,6 +268,12 @@ impl Layout {
         )
     }
 
+    /// The line after a range's listed commits, counting the `rest` not
+    /// listed (FZ-129): the commit line's indent, in its leader's colour.
+    pub fn more(self, rest: u32) -> String {
+        format!("    {SURFACE}\u{2026} and {rest} more{RESET}\n")
+    }
+
     /// bash's `-r` line under a row: the release status, mauve when commits
     /// wait since the tag, else overlay.
     pub fn release(self, status: &str) -> String {

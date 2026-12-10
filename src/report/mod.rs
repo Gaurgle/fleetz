@@ -110,6 +110,7 @@ pub async fn print(args: &Args, out: &mut dyn Write) -> io::Result<i32> {
         active: &active,
         author: args.author.as_deref(),
         stat: args.stat,
+        commits: args.commits.limit(),
         releases: args.releases,
         prs: args.prs,
         counts: Counts::default(),
@@ -264,6 +265,7 @@ async fn print_local(
         active: &[],
         author: None,
         stat: false,
+        commits: None,
         releases: false,
         prs: false,
         counts: Counts::default(),
@@ -608,6 +610,9 @@ struct Report<'a> {
     author: Option<&'a str>,
     /// `-s`: the diff stat on every commit line, not only a changed row's.
     stat: bool,
+    /// `--commits`: the newest commits listed per diverged range, `None`
+    /// for all of them.
+    commits: Option<u32>,
     /// `-r`: a release line under each pass 1 and pass 2 row.
     releases: bool,
     /// `-p` as repoz reads it: each row's open-PR count, and their total.
@@ -783,11 +788,19 @@ impl Report<'_> {
             let upstream = branch.upstream.as_deref().unwrap_or_default();
             if branch.behind > 0 {
                 let range = format!("{}..{upstream}", branch.name);
-                text.push_str(&self.commit_lines(&path, &range, with_stat).await);
+                text.push_str(
+                    &self
+                        .range_lines(&path, &range, branch.behind, with_stat)
+                        .await,
+                );
             }
             if branch.ahead > 0 {
                 let range = format!("{upstream}..{}", branch.name);
-                text.push_str(&self.commit_lines(&path, &range, with_stat).await);
+                text.push_str(
+                    &self
+                        .range_lines(&path, &range, branch.ahead, with_stat)
+                        .await,
+                );
             }
         }
         text
@@ -845,8 +858,35 @@ impl Report<'_> {
     /// bash's `print_commits` for one range, the diff stat only on a row
     /// that has something to say.
     async fn commit_lines(&self, path: &Path, range: &str, with_stat: bool) -> String {
-        crate::git::commits(path, range, with_stat, self.author, &[])
-            .await
+        let commits = crate::git::commits(path, range, with_stat, self.author, &[]).await;
+        self.lines_of(&commits)
+    }
+
+    /// One diverged range of `total` commits (the branch's `behind` or
+    /// `ahead`): its newest `--commits`, then `… and N more` for the rest
+    /// (FZ-129). Short of the limit, every commit the author filter keeps
+    /// is listed and nothing is left to count.
+    async fn range_lines(&self, path: &Path, range: &str, total: u32, with_stat: bool) -> String {
+        let Some(limit) = self.commits else {
+            return self.commit_lines(path, range, with_stat).await;
+        };
+        // The cap rides in the `range` slot and the range in the refs:
+        // `git::commits` appends its refs after `range`, so git reads
+        // `log -N <range>`. FZ-127 edits that function in parallel, so
+        // the cap is not its own parameter yet (#183, ruling 1).
+        let refs = [range.to_string()];
+        let cap = format!("-{limit}");
+        let commits = crate::git::commits(path, &cap, with_stat, self.author, &refs).await;
+        let mut text = self.lines_of(&commits);
+        let shown = u32::try_from(commits.len()).unwrap_or(u32::MAX);
+        if shown == limit && total > shown {
+            text.push_str(&self.layout.more(total - shown));
+        }
+        text
+    }
+
+    fn lines_of(&self, commits: &[crate::model::Commit]) -> String {
+        commits
             .iter()
             .map(|c| {
                 self.layout

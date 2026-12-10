@@ -64,6 +64,11 @@ pub struct Args {
     #[arg(short = 's', long, requires = "print")]
     pub stat: bool,
 
+    /// With --print: list the newest N commits per diverged range, or
+    /// `all`; the rest are counted on one line
+    #[arg(long, requires = "print", value_name = "N|all", default_value = "10")]
+    pub commits: CommitLimit,
+
     /// With --print: each repo's release status (tag, commits since tag)
     #[arg(short = 'r', long, requires = "print")]
     pub releases: bool,
@@ -76,6 +81,38 @@ pub struct Args {
     /// your own
     #[arg(requires = "print", value_parser = target_spec)]
     pub target: Option<String>,
+}
+
+/// `--commits`: how many commits print mode lists per range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommitLimit {
+    Newest(u32),
+    All,
+}
+
+impl CommitLimit {
+    /// The cap on a range's listed commits, `None` for no cap.
+    pub fn limit(self) -> Option<u32> {
+        match self {
+            Self::Newest(n) => Some(n),
+            Self::All => None,
+        }
+    }
+}
+
+impl std::str::FromStr for CommitLimit {
+    type Err = String;
+
+    /// `all`, or a count of at least 1.
+    fn from_str(value: &str) -> Result<Self, String> {
+        match value {
+            "all" => Ok(Self::All),
+            _ => match value.parse::<u32>() {
+                Ok(n) if n > 0 => Ok(Self::Newest(n)),
+                _ => Err("--commits takes a number of at least 1, or all".to_string()),
+            },
+        }
+    }
 }
 
 /// A print target as repoz spells it: a leading `/`, then `owner/repo` or
@@ -220,6 +257,29 @@ mod tests {
     fn a_target_needs_its_leading_slash() {
         assert!(Args::try_parse_from(["fleetz", "--print", "owner/repo"]).is_err());
         assert!(Args::try_parse_from(["fleetz", "--print", "/"]).is_err());
+    }
+
+    /// FZ-129: `--commits` is print-only, 10 by default, a positive number
+    /// or `all`.
+    #[test]
+    fn the_commit_limit_is_print_only_and_ten_by_default() {
+        assert_eq!(
+            Args::parse_from(["fleetz", "--print"]).commits,
+            CommitLimit::Newest(10)
+        );
+        assert_eq!(Args::parse_from(["fleetz"]).commits.limit(), Some(10));
+        let args = Args::parse_from(["fleetz", "--print", "--commits", "3"]);
+        assert_eq!(args.commits.limit(), Some(3));
+        let args = Args::parse_from(["fleetz", "--print", "--commits", "all"]);
+        assert_eq!(args.commits.limit(), None);
+        assert!(Args::try_parse_from(["fleetz", "--commits", "3"]).is_err());
+        assert!(Args::try_parse_from(["fleetz", "-a", "--commits", "all"]).is_err());
+        for bad in ["0", "-1", "ten", "All", ""] {
+            assert!(
+                Args::try_parse_from(["fleetz", "--print", "--commits", bad]).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

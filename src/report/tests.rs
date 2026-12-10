@@ -397,6 +397,7 @@ async fn checked_row_after(
         active: &[],
         author: None,
         stat: false,
+        commits: Some(10),
         releases: false,
         prs: false,
         counts: Counts::default(),
@@ -540,4 +541,143 @@ async fn serve_capturing(body: String) -> (String, tokio::sync::oneshot::Receive
         let _ = sent.send(String::from_utf8_lossy(&seen).into_owned());
     });
     (format!("http://{addr}/graphql"), received)
+}
+
+/// `orgproj` made `behind` commits behind its upstream and `ahead` commits
+/// ahead of it, by empty commits pushed and then reset away, and new ones
+/// on top.
+fn diverge_orgproj(fixture: &Fixture, behind: usize, ahead: usize) {
+    let clone = &fixture.org_clone;
+    for i in 0..behind {
+        let subject = format!("incoming {i}");
+        fixture.git(clone, &["commit", "-q", "--allow-empty", "-m", &subject]);
+    }
+    if behind > 0 {
+        fixture.git(clone, &["push", "-q", "origin", "main"]);
+        let back = format!("HEAD~{behind}");
+        fixture.git(clone, &["reset", "-q", "--hard", &back]);
+    }
+    for i in 0..ahead {
+        let subject = format!("outgoing {i}");
+        fixture.git(clone, &["commit", "-q", "--allow-empty", "-m", &subject]);
+    }
+}
+
+/// `orgproj`'s row and commit lines under the commit limit `commits`
+/// (`None` for `--commits all`), without escapes.
+async fn orgproj_report(fixture: &Fixture, commits: Option<u32>) -> String {
+    let clone = &fixture.org_clone;
+    let mut row = bare_row(
+        "orgproj".to_string(),
+        Some(clone.display().to_string()),
+        RepoLocation::Primary,
+    );
+    row.dirty = crate::git::dirty_count(clone).await;
+    row.branches = crate::git::branch_statuses(clone).await;
+    let mut report = Report {
+        layout: Layout {
+            width: 100,
+            glyphs: false,
+        },
+        home: &fixture.home,
+        active: &[],
+        author: None,
+        stat: false,
+        commits,
+        releases: false,
+        prs: false,
+        counts: Counts::default(),
+    };
+    strip_ansi(&report.checked_row(&row).await)
+}
+
+/// The subjects of `report`'s commit lines, in order, as `incoming 3`.
+fn subjects(report: &str) -> Vec<String> {
+    report
+        .lines()
+        .filter(|line| line.trim_start().starts_with('\u{2514}'))
+        .map(|line| {
+            let words: Vec<_> = line.split_whitespace().skip(2).take(2).collect();
+            words.join(" ")
+        })
+        .collect()
+}
+
+/// The `… and N more` lines of `report`.
+fn more_lines(report: &str) -> Vec<&str> {
+    report
+        .lines()
+        .filter(|line| line.contains("\u{2026} and"))
+        .collect()
+}
+
+/// FZ-129: `bonsai-education`, 5,706 behind, listed every incoming commit.
+/// A range past the limit lists its newest 10, incoming and outgoing
+/// alike, then one `… and N more` line at the commit line's indent; the
+/// row's counts stay exact.
+#[tokio::test]
+async fn a_range_past_the_limit_lists_its_newest_ten_and_counts_the_rest() {
+    let fixture = Fixture::build("commits_past");
+    diverge_orgproj(&fixture, 12, 13);
+    let report = orgproj_report(&fixture, Some(10)).await;
+    let row = report.lines().next().unwrap_or_default();
+    assert!(row.ends_with(" 12\u{2193} 13\u{2191}"), "{report}");
+    let lines: Vec<_> = report.lines().skip(1).collect();
+    assert_eq!(lines.len(), 22, "{report}");
+    assert_eq!(lines[10], "    \u{2026} and 2 more", "{report}");
+    assert_eq!(lines[21], "    \u{2026} and 3 more", "{report}");
+    let newest: Vec<_> = (2..12).rev().map(|i| format!("incoming {i}")).collect();
+    let incoming: Vec<_> = subjects(&report).into_iter().take(10).collect();
+    assert_eq!(incoming, newest, "not the newest incoming: {report}");
+    let newest: Vec<_> = (3..13).rev().map(|i| format!("outgoing {i}")).collect();
+    let outgoing: Vec<_> = subjects(&report).into_iter().skip(10).collect();
+    assert_eq!(outgoing, newest, "not the newest outgoing: {report}");
+}
+
+/// FZ-129: a range of exactly the limit lists every commit and has nothing
+/// more to count.
+#[tokio::test]
+async fn a_range_of_exactly_the_limit_has_no_more_line() {
+    let fixture = Fixture::build("commits_exact");
+    diverge_orgproj(&fixture, 0, 10);
+    let report = orgproj_report(&fixture, Some(10)).await;
+    assert_eq!(subjects(&report).len(), 10, "{report}");
+    assert!(more_lines(&report).is_empty(), "{report}");
+}
+
+/// FZ-129: `--commits all` lists every commit with no `… and` line, and
+/// `--commits 3` lists three and counts the rest.
+#[tokio::test]
+async fn the_commit_limit_is_all_or_a_number() {
+    let fixture = Fixture::build("commits_limit");
+    diverge_orgproj(&fixture, 0, 12);
+    let all = orgproj_report(&fixture, None).await;
+    assert_eq!(subjects(&all).len(), 12, "{all}");
+    assert!(more_lines(&all).is_empty(), "{all}");
+    let three = orgproj_report(&fixture, Some(3)).await;
+    assert_eq!(
+        subjects(&three),
+        ["outgoing 11", "outgoing 10", "outgoing 9"],
+        "{three}"
+    );
+    assert_eq!(more_lines(&three), ["    \u{2026} and 9 more"], "{three}");
+}
+
+/// FZ-129: `--commits` reaches print mode. `alpha-tool` is two behind and
+/// `elsewhere-app` two ahead: the default lists both of each, `--commits 1`
+/// lists one of each and counts the other. Synced `orgproj` keeps its
+/// last commit and no count.
+#[test]
+fn print_mode_reads_the_commit_limit() {
+    let fixture = Fixture::build("commits_flag");
+    fixture.add_other_author();
+    let full = text(&fixture.run_print_mode(&["-a"]));
+    assert!(more_lines(&full).is_empty(), "{full}");
+    let one = text(&fixture.run_print_mode(&["-a", "--commits", "1"]));
+    assert_eq!(more_lines(&one), ["    \u{2026} and 1 more"; 2], "{one}");
+    assert_eq!(
+        subjects(&one).len() + 2,
+        subjects(&full).len(),
+        "{full}\n{one}"
+    );
 }
