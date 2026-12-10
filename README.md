@@ -287,6 +287,7 @@ again.
 | `--watch` | Force watch mode on for this session |
 | `--no-watch` | Force watch mode off for this session |
 | `--interval SECS` | Watch refresh interval, overriding `refresh_interval` |
+| `--commits N\|all` | With `--print`: list the newest N commits per incoming or outgoing range (default 10), then `… and N more`, where N counts the range's remaining commits by any author; with `--author`, the line shows only when N of that author's commits were listed. `all` lists every commit. The row's behind and ahead counts stay exact |
 
 ### Examples
 
@@ -500,7 +501,7 @@ The three time slots are derived from `work_start` and `work_end`:
 
 Same discovery rules and the same time-slot logic; the flag sets overlap but
 are not identical (`-r`, `-s`, `--no-glyphs`, `--update` and `/owner/repo` are
-repoz-only, `--watch` and `--interval` are fleetz-only).
+repoz-only, `--watch`, `--interval` and `--commits` are fleetz-only).
 
 `repoz` is the script you pipe, cron, or point at one repo. `fleetz` is the
 dashboard you act from: it caches, so it opens instantly and stays cheap to
