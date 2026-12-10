@@ -35,12 +35,14 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
   `.claude/worktrees/fz-127`; record and ruling 1 (counts missing
   for any commit whose files the clone lacks, new
   `Commit.counts_missing`) on #185. No release before it lands.
+- FZ-129 (#183) In progress since 12-10 13:25 on his "you can do
+  more tickets in parallel if it fits" (13:17): worker opus/medium
+  running, base `be0de2d`, branch `feat/fz-129-print-commit-cap`,
+  worktree `.claude/worktrees/fz-129`; no `git.rs` edit (ruling 1 on
+  #183). Bash repoz's matching cap is his, in `~/repos/repoz`.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
-- App split complete (`app.rs` 685 lines); the survey landed `9edeea5`
-  (log, "Survey after the app-split batch": next seams G1 `git.rs`,
-  `ui/header.rs`, S1, A1j, an engine test ticket, a doc-comment
-  ticket; all need his word). FZ-125 #182 (R2) in Backlog on his "lets
-  wait" (11-19); the (c) shape recommended on the issue.
+- Survey seams (log, "Survey after the app-split batch": G1 `git.rs`,
+  `ui/header.rs`, S1, A1j) and FZ-125 #182 wait on his word.
 - Wait on his word: FZ-100 (#157), FZ-102 (#159), the build label,
   FZ-97 (#154); FZ-114 (#171, a feature, not on the board, filed 11-10
   on his "put the contributions restore on a ticket"); FZ-83 and FZ-95
@@ -53,8 +55,10 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Finish FZ-127: scope check, review, commit, CI, verify, gate, merge.
-Then ask whether FZ-128 (#186) runs next; FZ-129 (#183, M2) waits.
+Finish FZ-127 and FZ-129: scope check, review, commit, CI, verify,
+gate, merge (FZ-129 may stop at Ready to integrate if a golden
+recording changes). Then FZ-128 (#186, blocked on FZ-127) and FZ-97
+(#154) as worker slots free, under his parallel word of 13:17.
 FZ-128 says `not downloaded` (his word 12-10 13:15, on #186). Owed:
 the waiting tickets explained one by one (FZ-100, FZ-102, FZ-97,
 FZ-114; "the build label" is untraceable, ask).
