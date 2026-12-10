@@ -28,3 +28,11 @@ branches in the other left a side-branch commit drawn but unfindable, and the
 views that indexed rather than resolved it named the row below the caret. `-n`
 caps the union, not each ref, so the wider read returns the same 200 commits
 for the same cost.
+
+**A fetch option that needs a remote follows git's own resolution.** Git
+picks the fetch remote from `branch.<current>.remote`, then the only remote,
+then `origin`; `--filter` dies when that gives nothing, and a branch remote
+of `.` registers `.` as a promisor remote in the user's config. So
+`git::has_default_fetch_remote` resolves in that order and the filtered
+fetch runs only when the name is a listed remote with a URL (FZ-126, two
+review rounds). Any new fetch flag goes behind the same gate.

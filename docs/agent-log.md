@@ -289,6 +289,40 @@ session `99996af4-81d7-4c21-8b83-a46db044f56a`), which held it from
 Grouped by the day they merged, newest first; within a day, newest merge
 first (from `git log --merges main`).
 
+### 2026-12-10
+
+- **#184 (FZ-126), fetch without file contents, never download
+  lazily.** Dispatched 11:40 on his "yes on both counts" (11:30,
+  FZ-126 named as the first ticket), merged `41fc9c4` at 12:46 CET.
+  Base `d6ffae8`, commit `a70e7c9`: every fetch passes
+  `--filter=blob:none` (`FETCH_FILTER` appended in `fetch_cmd`),
+  `git_cmd` sets `GIT_NO_LAZY_FETCH=1`, README partial-clone note,
+  `fetch-outcome-contract.md` amendment 5. Review 1 (opus/medium)
+  needs change: the no-remote gate tested "has a remote" where git
+  refuses `--filter` whenever it cannot pick a default remote.
+  Review 2 (opus/high) needs change: the rework resolved in a
+  different order from git, so a `branch.<x>.remote = .` got a
+  filtered fetch and git wrote `remote...promisor` into the user's
+  config; plus a shared temp-dir tag. Review 3 accepted
+  `49fc939d965b`: `has_default_fetch_remote` resolves as git does
+  (branch remote, only remote, `origin`) and filters only when the
+  name is a listed remote with a URL (one `git remote -v` read);
+  eight real-repo tests, mutations caught. Rulings 1 to 4 on #184;
+  ruling 1's git-version note was withdrawn (Apple git 2.39.5
+  honours `GIT_NO_LAZY_FETCH`, backported in 2.39.4). Reviewer
+  follow-ups: `git.rs` 2579 lines (G1); no release until FZ-127
+  lands (`--numstat` fails on an incoming commit that adds files);
+  a `.` or URL branch remote never reaches `origin` (as before); up
+  to three extra local git calls per fetch. Remember at the end:
+  one sentence to `.claude/rules/git-graph.md`.
+  - Observed, out of scope: `README.md:428` (the `fetch_max_mb`
+    comment in the config example) still says the cap is what any
+    unrequested fetch "may download"; it is now a backstop for
+    servers that ignore the filter.
+  - FZ-126: review changes 2; fix cycles 2; owner decisions 0;
+    worker 47; review 10; models standard then hard/standard then
+    hard; usage 152,756; 125,420
+
 ### 2026-11-19
 
 - **#181 (FZ-124), A1i: navigation methods into `app/panes.rs` and

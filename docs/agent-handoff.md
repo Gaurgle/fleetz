@@ -9,10 +9,10 @@ owner's dated words and the practical notes. Also read `release-plan.md`.
 
 Session `4ebb943a` (`claude-fable-5-1`, at-a) took over 2026-12-10
 11:20 CET on his "continue"; the 11-19 baton was released, no agent
-or other lead running, no worktrees. `main` at `0bfebf8`, clean,
-equal to `origin/main`: `v0.7.0` tagged at `159af0c`, then his own
-commits (fetch filter design, FZ-126 to 129 filed, quit y/n) and
-`98a5b24` (strip levels, 12-05). `Cargo.toml` still `0.7.0`.
+or other lead running, no worktrees. `main` now at `41fc9c4` (the
+FZ-126 merge) on top of his own commits since `v0.7.0` at `159af0c`
+(fetch filter design, FZ-126 to 129 filed, quit y/n) and `98a5b24`
+(strip levels, 12-05). `Cargo.toml` still `0.7.0`; bump class his.
 
 ## Standing authority
 
@@ -29,12 +29,10 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-126 (#184) review 3 since 12-10 13:35 on his "yes on both
-  counts": two rounds needs change (filter gate vs git's remote
-  resolution), rework 2 of 2 done, diff `49fc939d965b` in scope,
-  reviewer opus/high running; a third failure is a lead design call.
-  Base `d6ffae8`, branch `feat/fz-126-filtered-fetch`, worktree
-  `.claude/worktrees/fz-126`; record and rulings 1 to 4 on #184.
+- FZ-126 (#184) Done, merged `41fc9c4` 12-10 12:46 (log). No
+  release until FZ-127 (#185) lands: `--numstat` fails on an
+  incoming commit that adds files. Worktree swept once `main` CI is
+  green.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
 - App split complete (`app.rs` 685 lines); the survey landed `9edeea5`
   (log, "Survey after the app-split batch": next seams G1 `git.rs`,
@@ -53,8 +51,8 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Finish FZ-126: scope check, review, commit, CI, verify, gate, merge.
-Then ask whether FZ-127 (#185) runs next; FZ-128 (#186) and FZ-129
-(#183, M2) wait (all four on the board since 12-10). Owed to him:
+Ask whether FZ-127 (#185) runs next (the design's order, and the
+release waits on it); FZ-128 (#186) and FZ-129 (#183, M2) wait (all
+four on the board since 12-10). Nothing is dispatched. Owed to him:
 the waiting tickets explained one by one (FZ-100, FZ-102, FZ-97,
 FZ-114; "the build label" is untraceable, ask).
