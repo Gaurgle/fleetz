@@ -29,17 +29,17 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-127 (#185) rework round 1 since 12-10 13:55 on his "yes" to
-  "Dispatch FZ-127 now?": review 1 of `4613bb7ea9e5` accepted, the
-  timeout follow-up taken before merge (ruling 2), worker opus/high
-  running, then re-review. Base `6a5f394`, branch
+- FZ-127 (#185) review 2 since 12-10 14:15 on his "yes" to "Dispatch
+  FZ-127 now?": review 1 of `4613bb7ea9e5` accepted, the timeout
+  follow-up reworked (ruling 2), diff `a3a586dc0a0a` in scope,
+  reviewer opus/high running. Base `6a5f394`, branch
   `feat/fz-127-log-without-stats`, worktree `.claude/worktrees/fz-127`.
-- FZ-129 (#183) rework round 1 since 12-10 14:05 on his "you can do
-  more tickets in parallel if it fits" (13:17): review 1 of
-  `54a943acd2b8` needs change on one README sentence only, code
-  accepted; worker opus/medium on it, then re-review. Base `be0de2d`, branch
+- FZ-129 (#183) accepted 12-10 14:15 on his "you can do more tickets
+  in parallel if it fits" (13:17): review 2 accepted `6d125a256df9`,
+  commit `e7f45f6` pushed, CI 48547926719 and the combined check on
+  `878fe08` running; then gate and merge. Base `be0de2d`, branch
   `feat/fz-129-print-commit-cap`, worktree `.claude/worktrees/fz-129`;
-  rulings 1 and 2 on #183 (bash repoz's own cap is his).
+  rulings 1 to 3 on #183 (bash repoz's own cap is his).
 - Wait on his word: the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
   FZ-114 (#171, not on the board), FZ-125 (#182), the survey seams
   (log, "Survey after the app-split batch"); FZ-83, FZ-95 follow-ups.
