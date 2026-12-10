@@ -29,10 +29,11 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-126 (#184) In progress since 12-10 11:40 on his "yes on both
-  counts": worker `fz-worker` opus/medium running, base `d6ffae8`,
-  branch `feat/fz-126-filtered-fetch`, worktree
-  `.claude/worktrees/fz-126`; record and git-version ruling on #184.
+- FZ-126 (#184) Review since 12-10 12:25 on his "yes on both
+  counts": worker done (opus/medium, 35 min, 70k), diff
+  `573b700bfd9b` in scope; reviewer opus/medium running. Base
+  `d6ffae8`, branch `feat/fz-126-filtered-fetch`, worktree
+  `.claude/worktrees/fz-126`; record and rulings 1 and 2 on #184.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
   FZ-103 to FZ-113 and FZ-116 to FZ-124 are Done and logged.
 - App split complete (`app.rs` 685 lines); the survey landed `9edeea5`
@@ -56,5 +57,4 @@ Finish FZ-126: scope check, review, commit, CI, verify, gate, merge.
 Then ask whether FZ-127 (#185) runs next; FZ-128 (#186) and FZ-129
 (#183, M2) wait (all four on the board since 12-10). Owed to him:
 the waiting tickets explained one by one (FZ-100, FZ-102, FZ-97,
-FZ-114; "the build label" is untraceable, ask), and the git-version
-fact on #184 (Apple git 2.39.5 ignores `GIT_NO_LAZY_FETCH`).
+FZ-114; "the build label" is untraceable, ask).
