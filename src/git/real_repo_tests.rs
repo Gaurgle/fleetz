@@ -1210,6 +1210,198 @@ async fn a_git_call_needing_a_missing_file_fails_without_downloading_it() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+// --- FZ-127 (#185): the commit log survives files a partial clone lacks
+// (docs/fetch-size-filter-design.md, decision 4; lead ruling 1) ---
+
+/// Write `text` to `file` in `dir` and commit everything as `message`.
+fn commit_file(dir: &Path, file: &str, text: &str, message: &str) {
+    std::fs::write(dir.join(file), text).unwrap();
+    sh(dir, &["git", "add", "-A"]);
+    sh(dir, &["git", "commit", "-q", "-m", message]);
+}
+
+/// A partial clone that pulled history whose files it never received.
+/// The clone starts full at `init` (a.txt). Upstream then commits `two`
+/// (a.txt changed), `bee` (b.txt added), `sea` on a side branch (c.txt
+/// added), a `merge` of it, and `four` (a.txt changed again). The clone
+/// fetches them filtered and fast-forwards, which downloads the files of
+/// `four`'s tree only: `two`'s a.txt stays missing, so neither `two` nor
+/// `four` can be diffed. The clone then commits `local` (b.txt changed),
+/// and upstream commits `dee` (b.txt changed its own way), fetched and
+/// not pulled.
+/// Returns the upstream and the clone.
+async fn pulled_partial_clone(tag: &str) -> (PathBuf, PathBuf) {
+    let upstream = temp_repo(&format!("{tag}_up"));
+    sh(
+        &upstream,
+        &["git", "config", "uploadpack.allowFilter", "true"],
+    );
+    let dir = std::env::temp_dir().join(format!("fleetz_it_{tag}_down_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let url = format!("file://{}", upstream.to_string_lossy());
+    let to = dir.to_string_lossy().into_owned();
+    sh(&std::env::temp_dir(), &["git", "clone", "-q", &url, &to]);
+    sh(&dir, &["git", "config", "user.email", "t@example.com"]);
+    sh(&dir, &["git", "config", "user.name", "t"]);
+
+    commit_file(&upstream, "a.txt", "two\n", "two");
+    commit_file(&upstream, "b.txt", "bee\n", "bee");
+    sh(&upstream, &["git", "checkout", "-q", "-b", "side"]);
+    commit_file(&upstream, "c.txt", "sea\n", "sea");
+    sh(&upstream, &["git", "checkout", "-q", "main"]);
+    sh(
+        &upstream,
+        &["git", "merge", "-q", "--no-ff", "side", "-m", "merge"],
+    );
+    commit_file(&upstream, "a.txt", "four\n", "four");
+
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded);
+    sh(&dir, &["git", "merge", "-q", "--ff-only", "origin/main"]);
+    commit_file(&dir, "b.txt", "bee\nlocal\n", "local");
+    commit_file(&upstream, "b.txt", "bee\ndee\n", "dee");
+    assert_eq!(fetch(&dir).await, FetchOutcome::Succeeded);
+    (upstream, dir)
+}
+
+/// The commit in `list` with this subject.
+fn by_subject<'a>(list: &'a [Commit], subject: &str) -> &'a Commit {
+    list.iter()
+        .find(|c| c.message == subject)
+        .unwrap_or_else(|| panic!("no commit {subject:?}"))
+}
+
+/// Asserts that `commit` carries real counts: one added line in `path`.
+fn assert_one_line_added(commit: &Commit, path: &str) {
+    assert!(!commit.counts_missing, "{} lost its counts", commit.message);
+    assert_eq!(
+        (commit.insertions, commit.deletions),
+        (1, 0),
+        "{}",
+        commit.message
+    );
+    let added = FileStat {
+        path: path.to_string(),
+        added: 1,
+        removed: 0,
+    };
+    assert_eq!(commit.files, vec![added], "{}", commit.message);
+}
+
+/// Asserts that `commit` is marked as without counts, and carries none.
+fn assert_without_counts(commit: &Commit) {
+    assert!(commit.counts_missing, "{} has counts", commit.message);
+    assert_eq!((commit.insertions, commit.deletions), (0, 0));
+    assert!(commit.files.is_empty(), "{:?}", commit.files);
+}
+
+/// FZ-127, ruling 1: a pulled commit whose files the clone lacks fails
+/// `git log --numstat -200 main`, which used to empty the whole list.
+/// Now every commit is listed; the commits whose files are present keep
+/// their counts, the rest are marked, and nothing is downloaded.
+#[tokio::test]
+async fn a_commit_log_lists_every_commit_when_the_clone_lacks_files() {
+    if !git_honours_no_lazy_fetch() {
+        eprintln!("SKIP: this git ignores GIT_NO_LAZY_FETCH, the stat log downloads");
+        return;
+    }
+    let (upstream, dir) = pulled_partial_clone("pulledlog").await;
+    let before = packs(&dir);
+    let main = vec!["main".to_string()];
+
+    let listed = commits(&dir, "-200", true, None, &main).await;
+    let plain = commits(&dir, "-200", false, None, &main).await;
+
+    let hashes = |list: &[Commit]| list.iter().map(|c| c.hash.clone()).collect::<Vec<_>>();
+    assert_eq!(hashes(&listed), hashes(&plain), "not the same commits");
+    assert_eq!(listed.len(), 7);
+    assert_one_line_added(by_subject(&listed, "local"), "b.txt");
+    assert_one_line_added(by_subject(&listed, "sea"), "c.txt");
+    assert_one_line_added(by_subject(&listed, "bee"), "b.txt");
+    assert_one_line_added(by_subject(&listed, "init"), "a.txt");
+    assert_without_counts(by_subject(&listed, "four"));
+    assert_without_counts(by_subject(&listed, "two"));
+    let merge = by_subject(&listed, "merge");
+    assert!(!merge.counts_missing, "a merge has no diff to miss");
+    assert!(merge.files.is_empty());
+    assert_eq!(packs(&dir), before, "the log downloaded a pack");
+
+    std::fs::remove_dir_all(&upstream).ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-127: an incoming commit, fetched filtered and not pulled, is listed
+/// without counts (print mode reads `HEAD..origin/main`).
+#[tokio::test]
+async fn an_incoming_commit_is_listed_without_counts() {
+    if !git_honours_no_lazy_fetch() {
+        eprintln!("SKIP: this git ignores GIT_NO_LAZY_FETCH, the stat log downloads");
+        return;
+    }
+    let (upstream, dir) = pulled_partial_clone("incominglog").await;
+    let before = packs(&dir);
+
+    let incoming = commits(&dir, "HEAD..origin/main", true, None, &[]).await;
+
+    assert_eq!(incoming.len(), 1, "{incoming:?}");
+    assert_eq!(incoming[0].message, "dee");
+    assert_without_counts(&incoming[0]);
+    assert_eq!(packs(&dir), before, "the log downloaded a pack");
+
+    std::fs::remove_dir_all(&upstream).ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-127: `local`'s old b.txt is in its parent's tree, and the range
+/// excludes that parent. `dee` changes b.txt too, so no tree in the range
+/// holds the old one. The presence check reads the parents' trees as
+/// well, so `local` keeps its counts. A check over the range alone never
+/// lists the parent's files and would mark it.
+#[tokio::test]
+async fn a_commit_whose_parent_is_outside_the_range_keeps_its_counts() {
+    if !git_honours_no_lazy_fetch() {
+        eprintln!("SKIP: this git ignores GIT_NO_LAZY_FETCH, the stat log downloads");
+        return;
+    }
+    let (upstream, dir) = pulled_partial_clone("boundarylog").await;
+    let all = commits(&dir, "-200", false, None, &["main".to_string()]).await;
+    let four = by_subject(&all, "four").hash.clone();
+
+    let range = format!("{four}..main");
+    let listed = commits(&dir, &range, true, None, &["origin/main".to_string()]).await;
+
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert_one_line_added(by_subject(&listed, "local"), "b.txt");
+    assert_without_counts(by_subject(&listed, "dee"));
+
+    std::fs::remove_dir_all(&upstream).ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// FZ-127, criterion 4: a full clone reads the log as before, one stat
+/// log whose output is the list: the same commits, counts and files as
+/// parsing that call directly, and none marked.
+#[tokio::test]
+async fn a_full_clone_reads_the_commit_log_as_before() {
+    let dir = temp_repo("fulllog");
+    commit_file(&dir, "a.txt", "one\ntwo\n", "two");
+    std::fs::rename(dir.join("a.txt"), dir.join("moved.txt")).unwrap();
+    commit_file(&dir, "b.txt", "bee\n", "move and add");
+    let main = vec!["main".to_string()];
+
+    let listed = commits(&dir, "-200", true, None, &main).await;
+    let format = "--format=%x1e%h%x1f%aN%x1f%at%x1f%s%x1f%b";
+    let args = ["log", format, "--numstat", "--shortstat", "-200", "main"];
+    let direct = run_git(&dir, &args).await.expect("git ran");
+    let expected = parse_commit_output(&String::from_utf8_lossy(&direct.stdout));
+
+    assert_eq!(format!("{listed:?}"), format!("{expected:?}"));
+    assert_eq!(listed.len(), 3);
+    assert!(listed.iter().all(|c| !c.counts_missing));
+    assert_eq!(by_subject(&listed, "move and add").files.len(), 2);
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// Point `origin` somewhere that is not a repository.
 fn break_origin(dir: &Path) {
     let missing = dir.join("no-such-remote").to_string_lossy().into_owned();

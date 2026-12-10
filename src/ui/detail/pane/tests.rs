@@ -694,6 +694,7 @@ fn info_shows_a_glance_and_commits_shows_everything() {
             insertions: 1,
             deletions: 0,
             files: vec![],
+            counts_missing: false,
         })
         .collect();
     r.graph = (0..30)
@@ -1294,6 +1295,7 @@ fn repo_with_commits(n: usize) -> RepoStatus {
             insertions: 0,
             deletions: 0,
             files: vec![],
+            counts_missing: false,
         })
         .collect();
     r.graph = r

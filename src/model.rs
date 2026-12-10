@@ -68,6 +68,14 @@ pub struct Commit {
     pub insertions: u32,
     pub deletions: u32,
     pub files: Vec<FileStat>,
+    /// True when `insertions`, `deletions` and `files` are not counts
+    /// because the clone lacks some of the files the commit changed: a
+    /// filtered fetch leaves file contents out (FZ-126), and fleetz never
+    /// downloads them. The three fields are then zero and empty. False when
+    /// the counts are real, when the log was read without stats, or when
+    /// git never answered a read that would tell (a timeout): no claim is
+    /// made then, and the counts are zero.
+    pub counts_missing: bool,
 }
 
 /// CI/check status for the default branch.

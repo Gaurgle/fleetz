@@ -325,6 +325,7 @@ fn commit_authors_are_distinct_and_skip_empty_names() {
             insertions: 0,
             deletions: 0,
             files: vec![],
+            counts_missing: false,
         })
         .collect();
     assert_eq!(r2.commit_authors(), ["Andreas Roos", "Pia Holm"]);

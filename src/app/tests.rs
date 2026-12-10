@@ -12,6 +12,7 @@ fn commit(hash: &str) -> crate::model::Commit {
         insertions: 0,
         deletions: 0,
         files: vec![],
+        counts_missing: false,
     }
 }
 

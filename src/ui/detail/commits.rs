@@ -604,6 +604,7 @@ mod tests {
             insertions: 4321,
             deletions: 8765,
             files: vec![],
+            counts_missing: false,
         }];
         r.graph = vec![crate::model::GraphLine {
             lanes: vec![crate::graph::commit_cell()],
