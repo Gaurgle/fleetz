@@ -41,15 +41,14 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
   worktree `.claude/worktrees/fz-129`; no `git.rs` edit (ruling 1 on
   #183). Bash repoz's matching cap is his, in `~/repos/repoz`.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
-- Survey seams (log, "Survey after the app-split batch": G1 `git.rs`,
-  `ui/header.rs`, S1, A1j) and FZ-125 #182 wait on his word.
 - Wait on his word: FZ-100 (#157), FZ-102 (#159), the build label,
-  FZ-114 (#171, not on the board); FZ-83 and FZ-95 follow-ups (log).
+  FZ-114 (#171, not on the board), FZ-125 (#182), the survey seams
+  (log, "Survey after the app-split batch"); FZ-83, FZ-95 follow-ups.
 
 ## Open questions
 
-- `scripts/measure-modules`? The flaky fixed-dir test in
-  `poll/tests.rs:1282` (an existing test, his)? Older in the log.
+- `scripts/measure-modules`? The flaky `poll/tests.rs:1282` test
+  (his)? Older in the log.
 
 ## Next step
 
