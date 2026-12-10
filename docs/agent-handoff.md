@@ -55,6 +55,6 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 Finish FZ-127: scope check, review, commit, CI, verify, gate, merge.
 Then ask whether FZ-128 (#186) runs next; FZ-129 (#183, M2) waits.
-FZ-128's "not pulled" wording is his call (ruling 1 on #185). Owed:
+FZ-128 says `not downloaded` (his word 12-10 13:15, on #186). Owed:
 the waiting tickets explained one by one (FZ-100, FZ-102, FZ-97,
 FZ-114; "the build label" is untraceable, ask).

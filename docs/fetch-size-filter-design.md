@@ -33,9 +33,13 @@ business, through a pull or a checkout in their own terminal.
 3. **No hidden downloads.** Every git command that fleetz runs sets
    `GIT_NO_LAZY_FETCH=1` (git 2.44 and later). A log, a stat or a diff that
    needs a missing file then fails. It does not download the file.
-4. **Incoming commits have no line counts.** A commit that the user has not
-   pulled shows `not pulled` in place of its `+N -N`. Local commits keep
-   their counts. After a pull, the counts appear.
+4. **Commits whose files are not local have no line counts.** A commit
+   whose file contents the clone lacks shows `not downloaded` in place of
+   its `+N -N`. Commits with their files present keep their counts. Amended
+   2026-12-10 (FZ-127 ruling 1 on #185, wording his): this is not only an
+   incoming commit. A fast-forward pull checks out the tip, so the
+   intermediate commits of a pulled branch still lack their files. The
+   counts appear once a checkout or diff downloads them.
 5. **The cap stays as a backstop.** `fetch_max_mb` (200) still bounds the
    whole fetch. A server that does not support filters sends everything.
    `f` still lifts the cap. `f` does not lift the filter.
@@ -76,9 +80,9 @@ with `could not fetch ... from promisor remote`. It did not download.
 - `git.rs::FETCH_ARGS` adds `--filter=blob:none`.
 - `git.rs` commit log with `--numstat`: one missing file fails the whole
   `git log`. On that failure, run the log again without stats, then get
-  stats for the local commits only. An incoming commit is marked
-  `not pulled`.
-- `README.md`: the partial clone note and the `not pulled` text.
+  stats for the commits whose files are present. A commit whose files the
+  clone lacks is marked `counts_missing`, drawn as `not downloaded`.
+- `README.md`: the partial clone note and the `not downloaded` text.
 - `fetch-outcome-contract.md`: amendment 5, which points here.
 
 ## Tickets
@@ -92,9 +96,9 @@ In order, filed 2026-12-08 under M1. Each one lands with a test in `git/real_rep
 2. **FZ-127 ([#185](https://github.com/Gaurgle/fleetz/issues/185)), commit log survives missing files.** The fallback above. Test:
    the range lists every commit, local commits keep their counts, and
    incoming commits have none.
-3. **FZ-128 ([#186](https://github.com/Gaurgle/fleetz/issues/186)), say `not pulled`.** The row, the detail pane and the inspector
-   text for an incoming commit without counts. Test: the text appears for an
-   incoming commit and not for a local one.
+3. **FZ-128 ([#186](https://github.com/Gaurgle/fleetz/issues/186)), say `not downloaded`.** The row, the detail pane and the
+   inspector text for a commit without counts. Test: the text appears for a
+   commit whose files are missing and not for one whose files are present.
 
 ## Bash repoz
 
