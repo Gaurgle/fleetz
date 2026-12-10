@@ -30,12 +30,11 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 ## In flight
 
 - FZ-126 (#184) review 3 since 12-10 13:35 on his "yes on both
-  counts": `573b700bfd9b` and `8e8ac0cf943d` needs change (filter
-  gate vs git's remote resolution); rework round 2 done, diff
-  `49fc939d965b` in scope, reviewer opus/high running; a third
-  failure is a lead design call. Base `d6ffae8`, branch
-  `feat/fz-126-filtered-fetch`, worktree `.claude/worktrees/fz-126`;
-  record and rulings 1 to 4 on #184.
+  counts": two rounds needs change (filter gate vs git's remote
+  resolution), rework 2 of 2 done, diff `49fc939d965b` in scope,
+  reviewer opus/high running; a third failure is a lead design call.
+  Base `d6ffae8`, branch `feat/fz-126-filtered-fetch`, worktree
+  `.claude/worktrees/fz-126`; record and rulings 1 to 4 on #184.
 - Lead ruling for his review: F1's `include_str!` test change (#166).
 - App split complete (`app.rs` 685 lines); the survey landed `9edeea5`
   (log, "Survey after the app-split batch": next seams G1 `git.rs`,
