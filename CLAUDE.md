@@ -60,7 +60,9 @@ and blink, watch mode re-sweeps on an interval.
 
 | Path | What it holds |
 |---|---|
-| `README.md` | User-facing: install, flags, keybindings, config keys |
+| `README.md` | User-facing short tour: screenshots, install, flags, main keys, common config |
+| `docs/manual.md` | User-facing reference: every view, status word, key and config key in detail |
+| `docs/screenshots/` | README screenshots, taken with `vhs` on a public-repos group |
 | `AGENTS.md` | Codex entrypoint to these project rules and the shared Relay workflow |
 | `docs/ideas.md` | Design backlog: problem, options, rejected alternatives per feature |
 | `docs/release-plan.md` | Release milestones, ticket status and dispatch order |
@@ -127,6 +129,9 @@ everything else is unbuilt, and its line references drift.
 - **Files stay under about 1200 lines of production code**, functions under
   about 150. Past either, flag the seam; never split in passing. Splits are
   refactor tickets (`docs/agent-workflow.md`, `docs/module-split-design.md`).
+- User-facing detail (a view's behavior, a status word, a key, a config
+  key) goes in `docs/manual.md`. The README stays a short tour: add a line
+  there only for a headline feature, flag or key.
 - Every behavior change lands with a test that would have caught the old
   behavior; many existing tests name the regression they guard. Match that.
 - A test with fixed times must hold under `TZ=UTC`, where CI runs: build
