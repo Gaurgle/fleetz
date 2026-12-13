@@ -36,16 +36,35 @@ one keystroke away.
   local commits.
 - **Print mode.** `fleetz --print` writes a one-shot report, as repoz does.
 
+## A closer look
+
+**CI.** Every workflow run on every branch. The inspector shows the selected
+run's jobs and steps, its log or its workflow file. `a` reruns, `x` cancels.
+
+![ci view with a run's jobs and steps](docs/screenshots/ci.png)
+
 <table>
   <tr>
-    <td><img src="docs/screenshots/commits.png" alt="commits view with graph"></td>
-    <td><img src="docs/screenshots/ci.png" alt="ci view with runs and jobs"></td>
+    <td width="50%"><img src="docs/screenshots/commits.png" alt="commits view with graph"><br><b>Commits.</b> Full history with a lazygit-style graph and per-commit churn.</td>
+    <td width="50%"><img src="docs/screenshots/graph.png" alt="graph view"><br><b>Graph.</b> git's own <code>log --graph</code>, wrapped to the pane.</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/notes.png" alt="notes view with rendered markdown"></td>
-    <td><img src="docs/screenshots/graph.png" alt="graph view, git log --graph"></td>
+    <td><img src="docs/screenshots/worktrees.png" alt="worktrees view"><br><b>Worktrees.</b> Each linked checkout with its branch, dirt and sync state.</td>
+    <td><img src="docs/screenshots/branches.png" alt="branches view"><br><b>Branches.</b> Local and remote branches in one list.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/branch-overlay.png" alt="branch overlay"><br><b>Branch cleanup.</b> <code>b</code> switches branches or deletes merged ones.</td>
+    <td><img src="docs/screenshots/notes.png" alt="notes view with rendered markdown"><br><b>Notes.</b> The repo's markdown and todo boards, rendered.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/help.png" alt="help overlay"><br><b>Help.</b> <code>?</code> lists every key.</td>
+    <td><img src="docs/screenshots/settings.png" alt="settings overlay"><br><b>Settings.</b> <code>,</code> edits the config live.</td>
   </tr>
 </table>
+
+**Compact grid.** `v` packs the whole fleet into a few rows for a small tmux pane.
+
+![compact grid view](docs/screenshots/compact.png)
 
 ## Install
 
