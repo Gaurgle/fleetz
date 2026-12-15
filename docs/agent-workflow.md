@@ -1,4 +1,4 @@
-<!-- relay-template: 0.9.5; local-deviations: hand-evolved origin of Relay (release-plan order, bounded Claude review pilot, Claude-native workforce, validation contract with the standing existing-test exception, two fz-worker plus one fz-small, coordination docs straight to main) -->
+<!-- relay-template: 0.9.6; local-deviations: hand-evolved origin of Relay (release-plan order, bounded Claude review pilot, Claude-native workforce, validation contract with the standing existing-test exception, two fz-worker plus one fz-small, coordination docs straight to main) -->
 <!-- relay-board: owner=Gaurgle project=1 prefix=FZ -->
 # Agent workflow for the release effort
 
@@ -451,6 +451,17 @@ combined checks. Merge only on exit 0, and record its
 result as the gate in the ticket record. `--guarded-approved` only with
 Andreas's ruling on the issue. Persistence and cache formats, external
 contracts and owner-look acceptance stay the coordinator's judgment.
+
+**The merge switch.** The owner is the gate by default: his shell guard asks
+him about every merge. `relay merge on 2h` in his own shell lets the lead
+merge without that prompt until the time passes; `relay merge off` ends it
+early, and `scripts/relay-status` shows its state. The switch removes the
+prompt and nothing more. It does not delegate integration: the policy above
+and every condition of this rule still apply. While it is on, one condition is
+added. If the ticket adds a module, moves a responsibility, adds an event or
+changes a dependency edge, `fz-architect` checks the branch first, and
+the lead merges only on `fits` or `fits with note`. In an attended session the
+lead never switches it on; it may ask the owner to.
 
 Merge with `git merge --no-ff` so one ticket is one revertable unit. Stage only
 the ticket's files, never `git add -A`. After the push, confirm CI on `main`;
