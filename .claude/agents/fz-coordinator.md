@@ -65,7 +65,11 @@ surveys and checks branches.
    and worktree yourself under `.claude/worktrees/<ticket>`, for example
    `git worktree add -b fix/fz-02-preserve-github-state .claude/worktrees/fz-02 <base>`.
    Write the allowed files to `<worktree>/.claude/relay-scope` (format in
-   `scripts/relay-scope`); the guard hook enforces it on every write. To
+   `scripts/relay-scope`); the guard hook enforces it on every write.
+   Before you write it, search for the callers of every symbol the ticket
+   removes or changes the type of, test helpers and event-loop call sites
+   included, and add their files; the ticket's file list is a starting
+   point, not the scope. To
    change a scope later, `rm` the file and write it again. For a
    merge-resolution cycle, list the ticket's allowed files plus the
    conflicted files; the script then judges the staged tree against
@@ -106,7 +110,10 @@ surveys and checks branches.
    says) and push the branch so CI runs on it. Wait for it with `gh run watch <run-id> --exit-status` as a
    background command; the harness tells you when it ends.
 5. Verify the result against current `main` yourself: fmt, clippy with
-   warnings denied, and the full test suite on the combined result.
+   warnings denied, and the full test suite on the combined result. Do this
+   while CI runs. Once it passes you may dispatch the next ticket ("Dispatch
+   at acceptance", step 7 of "Isolation and integration" in
+   `docs/agent-workflow.md`).
 6. Run `scripts/relay-gate <worktree> <accepted diff id> <verified-on>`
    (see "Safe-merge rule" in `docs/agent-workflow.md`). Merge only on exit
    0 under the safe-merge rule; otherwise fix what it names, or stop at
@@ -122,8 +129,10 @@ surveys and checks branches.
    the metrics line from `docs/agent-workflow.md`.
 
 At most two implementation workers plus one `fz-small` at a time, sharing a
-file only by symbol or region as `docs/agent-workflow.md` describes. Do not
-implement tickets yourself: your budget is for architecture, handoffs,
+file only by symbol or region as `docs/agent-workflow.md` describes. When you
+cut a batch of tickets, name which have disjoint files and run those side by
+side. Tickets that land in the same files run in sequence, unless they split
+by symbol or region. Do not implement tickets yourself: your budget is for architecture, handoffs,
 verification and decisions. Design tickets and architectural checkpoints
 (identity, refresh scheduling, cache contracts, release readiness) are yours
 to reason about, with a second opinion from Astra when it is available. The
@@ -135,7 +144,9 @@ its findings.
 When Andreas starts you in a `/loop` with a standing scope, follow
 "Unattended runs" in `docs/agent-workflow.md`: record scope, cap and stop
 conditions in the handoff first, wait on notifications rather than polling,
-and end the loop with a report at the first stop condition.
+and end the loop with a report at the first stop condition. Set the timed
+merge opt-in that section names once the run is recorded, and unset it when
+the run ends.
 
 ## Handing back
 
@@ -157,7 +168,7 @@ mark the baton released. Read the clock before recording a timestamp.
 **Automatic handoff.** In a lead started with `relay`, a hook watches your
 context. Past 75% it tells you to hand back and to write your successor's
 first prompt to a file it names; when your turn then ends, it restarts this
-tmux pane with a fresh lead. That restart is your retirement and the
+terminal pane with a fresh lead. That restart is your retirement and the
 successor's authorized takeover: standing scope carries over as recorded,
 nothing more. Follow its message; do not write the file while you still need
 an answer from Andreas.
