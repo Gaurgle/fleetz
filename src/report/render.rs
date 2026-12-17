@@ -37,6 +37,7 @@ pub mod palette {
     pub const RESET: &str = "\x1b[0m";
 }
 
+use crate::model::NOT_DOWNLOADED;
 use palette::*;
 
 /// The repo-type glyphs (Font Awesome codepoints, as bash's defaults).
@@ -231,20 +232,6 @@ impl Layout {
             (0, d) => format!("-{d}"),
             (i, d) => format!("+{i} -{d}"),
         };
-        let right_len = if stat.is_empty() {
-            len(author)
-        } else {
-            len(&stat) + 2 + len(author)
-        } as i64;
-        let avail = self.width as i64 - 11;
-        let mut left = format!("{hash} {message}");
-        let max_left = avail - right_len - 3;
-        if len(&left) as i64 > max_left && max_left > 10 {
-            left = left.chars().take(max_left as usize - 1).collect();
-            left.push_str("..");
-        }
-        let pad = (avail - len(&left) as i64 - right_len).max(2) as usize;
-
         let mut colored = String::new();
         if ins > 0 {
             colored.push_str(&format!("{DIFF_ADD}+{ins}{RESET}"));
@@ -255,6 +242,40 @@ impl Layout {
             }
             colored.push_str(&format!("{DIFF_DEL}-{del}{RESET}"));
         }
+        self.commit_line(hash, message, author, &stat, colored)
+    }
+
+    /// `commit` for one whose files the clone lacks (`counts_missing`):
+    /// `NOT_DOWNLOADED`, dim, where the diff stat would be.
+    pub fn commit_not_downloaded(self, hash: &str, message: &str, author: &str) -> String {
+        let colored = format!("{OVERLAY}{NOT_DOWNLOADED}{RESET}");
+        self.commit_line(hash, message, author, NOT_DOWNLOADED, colored)
+    }
+
+    /// A commit line around its stat, given bare to measure and coloured to
+    /// draw; both are empty when there is none.
+    fn commit_line(
+        self,
+        hash: &str,
+        message: &str,
+        author: &str,
+        stat: &str,
+        mut colored: String,
+    ) -> String {
+        let right_len = if stat.is_empty() {
+            len(author)
+        } else {
+            len(stat) + 2 + len(author)
+        } as i64;
+        let avail = self.width as i64 - 11;
+        let mut left = format!("{hash} {message}");
+        let max_left = avail - right_len - 3;
+        if len(&left) as i64 > max_left && max_left > 10 {
+            left = left.chars().take(max_left as usize - 1).collect();
+            left.push_str("..");
+        }
+        let pad = (avail - len(&left) as i64 - right_len).max(2) as usize;
+
         if !colored.is_empty() {
             colored.push_str("  ");
         }

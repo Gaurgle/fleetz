@@ -221,6 +221,15 @@ so a pull after a big push still takes its time. fleetz never downloads them
 itself: it runs git with `GIT_NO_LAZY_FETCH=1`. `f` lifts the size cap, not
 the filter.
 
+A commit whose files are not in the clone has no line counts. It says
+`not downloaded` where `+N -N` would be: in the commit list, under
+`changed files` in the inspector, and in `fleetz --print` wherever it draws
+counts. Incoming commits show it, and so can commits you have already pulled:
+a pull downloads the files of the newest commit only, so the commits between
+your old position and that one can still lack theirs. A commit whose files are
+all there shows its counts. A commit list too narrow for the text leaves the
+place blank.
+
 A fetch runs as long as git keeps reporting progress, however big it is; while
 it runs, the row says how much has arrived, `fetching 312 MB`. One that reports
 nothing for 30 seconds is stopped together with every process it started

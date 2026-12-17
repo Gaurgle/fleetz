@@ -146,7 +146,14 @@ pub(super) fn render_inspector(frame: &mut Frame, area: Rect, app: &App) {
     // a sprawling commit can't wall off the pane -- the rest collapse into a
     // trailing "… and N more".
     let mut file_lines: Vec<Line> = Vec::new();
-    if !c.files.is_empty() {
+    if c.counts_missing {
+        // No list and no totals to show: the section says why.
+        file_lines.push(Line::from(section_label("changed files")));
+        file_lines.push(Line::from(Span::styled(
+            crate::model::NOT_DOWNLOADED,
+            Style::default().fg(colors::OVERLAY),
+        )));
+    } else if !c.files.is_empty() {
         let mut header = vec![section_label(&format!("changed files ({})", c.files.len()))];
         if c.insertions > 0 {
             header.push(Span::styled(

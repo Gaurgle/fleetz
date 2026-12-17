@@ -885,12 +885,20 @@ impl Report<'_> {
         text
     }
 
+    /// One line per commit, `NOT_DOWNLOADED` where one lacks its counts.
+    /// `counts_missing` is only set on a log read with stats, so the text
+    /// appears wherever counts do: on a changed row, and on all under `-s`.
     fn lines_of(&self, commits: &[crate::model::Commit]) -> String {
         commits
             .iter()
-            .map(|c| {
-                self.layout
-                    .commit(&c.hash, &c.message, &c.author, c.insertions, c.deletions)
+            .map(|c| match c.counts_missing {
+                true => self
+                    .layout
+                    .commit_not_downloaded(&c.hash, &c.message, &c.author),
+                false => {
+                    self.layout
+                        .commit(&c.hash, &c.message, &c.author, c.insertions, c.deletions)
+                }
             })
             .collect()
     }
