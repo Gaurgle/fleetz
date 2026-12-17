@@ -289,6 +289,24 @@ session `99996af4-81d7-4c21-8b83-a46db044f56a`), which held it from
 Grouped by the day they merged, newest first; within a day, newest merge
 first (from `git log --merges main`).
 
+### 2026-12-17
+
+- **#186 (FZ-128), a commit without counts says not downloaded.**
+  Dispatched on his "you do the tickets that makes sense", merged
+  `283e317` at 17:36 CET in the unattended run he switched on the same
+  day. Base `22440aa`, commit `fe7bad8`: `model::NOT_DOWNLOADED`, read
+  by the commit list, the inspector and print mode; dim, in the churn
+  tail, whole or absent on a narrow pane. Ruling 1 moved the docs from
+  the README to the manual. Ruling 2 replaced its item 5: print mode
+  reads counts for every changed row, not only under `-s`, so the text
+  appears wherever counts do. The worker found that before review.
+  Remember at the end: nothing to keep.
+  - Observed, out of scope: `docs/manual.md` lists `-r`, `-s`,
+    `--no-glyphs`, `--update` as repoz-only, while `src/report/mod.rs`
+    implements `-s` and `-r`.
+  - FZ-128: review accepted first; fix cycles 0; owner decisions 0;
+    worker 8; review 6; models standard/standard; usage 103,497; 72,595
+
 ### 2026-12-10
 
 - **#185 (FZ-127), commit log survives files a partial clone

@@ -36,9 +36,9 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-128 (#186): In progress, worker running, record on the issue.
-- FZ-97 (#154): next, after FZ-128's checks end. It runs alone: it
-  measures time, and another worker's builds would skew it.
+- FZ-128 (#186) Done 12-17, merge `283e317` (log, record on the issue).
+- FZ-97 (#154): In progress, worker running, record on the issue. It
+  runs alone: it measures time, and other builds would skew it.
 - Wait on his word: FZ-84 (#141, written before FZ-64's tabs; needs
   edits to existing title tests), the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
   FZ-114 (#171, not on the board), FZ-125 (#182), the survey seams
@@ -51,6 +51,6 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Integrate FZ-128, then dispatch FZ-97 on the new `main`. Owed: the
+Rule on FZ-97's finding, then FZ-92 and FZ-90 for his look. Owed: the
 waiting tickets explained one by one ("the build label" is
 untraceable).
