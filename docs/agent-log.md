@@ -291,6 +291,32 @@ first (from `git log --merges main`).
 
 ### 2026-12-17
 
+- **#187 (FZ-130), launch draws the rows first, then fetches stale
+  remotes.** On his "it shouldnt depend on status of repos", merged
+  `1703551` at 21:56 CET. Base `6e2774b`, commit `20ed574`, accepted
+  diff `a9df9b5ec934`. The initial load names its stale remotes;
+  `load::land_load` starts one batch, `sweep::start_fetch_batch`, which
+  the poll's moved remotes use too. One failing remote: 10,234 to 198 ms
+  to the first row; 70 stale remotes: 1564 to 793 ms. Review 1 found B1,
+  a load that overlaps the batch lands older probes over fetched rows;
+  ruling 2: each load carries its start, and rows whose fetch landed
+  since are rebuilt once. Review 2 accepted.
+  Remember at the end: the landing rule is in `docs/architecture.md`
+  section 4; nothing else to keep.
+  - Follow-ups, low, no ticket: F1, a fetch that lands while its row is
+    off the list (two window changes in one batch) leaves old counts;
+    F2, a sweep's rebuild can do the same in a narrow window. A landing
+    time by path in `FetchState` would fix both.
+  - Observed, out of scope: `docs/fetch-outcome-contract.md:158`, `:195`
+    and amendment 3 still describe a launch load's own fetches;
+    `start_single_sweep`'s `automatic` is always false in production;
+    the `FetchAsk::for_single_sweep` comment still names the moved
+    remote; `docs/architecture.md` section 4 names the test-only
+    `apply_repo_updated`; a window apply that lands during the initial
+    load clears `loading`.
+  - FZ-130: review changes 1; fix cycles 1; owner decisions 1;
+    worker 87; review 29; models hard/hard; usage 399,251; 322,263
+
 - **#154 (FZ-97), fleetz launches as fast as its baseline again.**
   Merged `8637270` about 20:00 CET in the unattended run. Base
   `283e317`, commit `6e2774b`. Finding: an ordinary warm launch did not

@@ -7,19 +7,15 @@ owner's dated words and the practical notes. Also read `release-plan.md`.
 
 ## Current lead
 
-Baton released 2026-12-17 21:30 CET by session `c504a609`
-(`claude-opus-5-5`, his `/model` switch; took over 17:17): retired by
-automatic handoff at 75% context. No worker, reviewer or background
-command running. `main` CI green; `v0.7.1` tagged; FZ-128 and FZ-97
-merged since, and he was told that `main` is fine to install.
+Baton released 2026-12-17 by session `c504a609` (`claude-opus-5-5`, his
+`/model` switch; took over 17:17), retired at 85% context (automatic
+handoff). Its pane does not restart by itself: the hook needs
+`REX_SESSION`, unset there (his todo in claude-config). No worker or
+reviewer running. `v0.7.1` is tagged; FZ-128, FZ-97 and FZ-130 merged
+since, not released.
 
-**Unattended run**, his word 2026-12-17, "you can do the autonomous
-mode". Scope: FZ-128, FZ-97, FZ-130. He asked at 21:07 for "a good
-place to stop soon", so FZ-92 and FZ-90 left the scope and the run ends
-with FZ-130. Cap: 2026-12-18 05:00 CET. Stop: a safe-merge condition
-fails or is unclear, a blocker survives two fix cycles, `main` CI red,
-usage limit near. Merge opt-in `claude.agentMergeUntil` is set to the
-cap; unset it when the run ends. He is waiting for FZ-130 to land.
+The unattended run of 2026-12-17 ended with FZ-130, at his "good place
+to stop soon". `claude.agentMergeUntil` is unset: merges ask him.
 
 ## Standing authority
 
@@ -36,11 +32,8 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-128 (#186) and FZ-97 (#154) Done 12-17, merges `283e317` and
-  `8637270` (log, records on the issues).
-- FZ-130 (#187): Review. Rework round 1 of 2 is done, diff
-  `a9df9b5ec934`, uncommitted in `.claude/worktrees/fz-130`, review 2
-  not dispatched. Record and one open point on the issue.
+- Nothing. FZ-128 (#186), FZ-97 (#154) and FZ-130 (#187) Done 12-17
+  (log, records on the issues).
 - Filed on his yes 12-17, Backlog: FZ-131 (#188, slow local history,
   architect's check first), FZ-132 (#189, small files with a fetch).
 - Wait on his word: FZ-84 (#141, written before FZ-64's tabs; needs
@@ -55,6 +48,7 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Dispatch review 2 of FZ-130, merge it, tell him to install, then end the
-run. Next on his word: FZ-132, FZ-131, FZ-92 (#149), FZ-90 (#147). Owed:
-the waiting tickets explained ("the build label" is untraceable).
+Ask him what to start. Candidates: FZ-132 first (his latest wish, agree
+on the bonsai download with him), FZ-131, FZ-92 (#149), FZ-90 (#147).
+Owed: the waiting tickets explained ("the build label" is untraceable);
+whether FZ-130's follow-ups F1 and F2 (log) get a ticket.
