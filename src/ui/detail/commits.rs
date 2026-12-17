@@ -2,7 +2,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::{wash, wrap_text};
-use crate::model::RepoStatus;
+use crate::model::{NOT_DOWNLOADED, RepoStatus};
 use crate::ui::colors;
 use crate::ui::format_age;
 
@@ -101,18 +101,22 @@ pub(super) fn graph_list_lines(
     // Over the rows this call will actually draw, not the whole history:
     // `info` shows six of a hundred and fifty, and measuring all of them would
     // reserve width for churn that is not on screen.
-    let (add_w, del_w) = repo
+    let (add_w, del_w, notice_w) = repo
         .graph
         .iter()
         .take(limit.unwrap_or(usize::MAX))
         .filter_map(|g| repo.commits.iter().find(|c| c.hash == g.hash))
-        .fold((0usize, 0usize), |(add, del), c| {
+        .fold((0usize, 0usize, 0usize), |(add, del, notice), c| {
             (
                 add.max(stat_part_width(c.insertions)),
                 del.max(stat_part_width(c.deletions)),
+                notice.max(notice_width(c)),
             )
         });
     let stat_len = stat_tail_width(add_w, del_w);
+    // Wider than the churn only when a drawn commit has `not downloaded` to
+    // say there.
+    let wide_tail = stat_len.max(notice_w);
 
     let mut lines = Vec::new();
 
@@ -167,8 +171,16 @@ pub(super) fn graph_list_lines(
         // stop where the `+` column begins on every row instead of running
         // under it on the rows that happen to have nothing to show.
         let churn = repo.commits.iter().find(|c| c.hash == g.hash);
-        let right = if stat_len > 0 { 1 + stat_len } else { 0 };
         let used = fixed + refs_len;
+        // A row that cannot give the wide tail its columns and keep
+        // `MIN_MESSAGE_W` for the subject takes the churn's width, and
+        // `stat_spans` then leaves the text out whole. The tail ends at the
+        // pane's edge either way, so the churn columns do not move.
+        let tail = match used + 2 + 1 + wide_tail + MIN_MESSAGE_W <= width {
+            true => wide_tail,
+            false => stat_len,
+        };
+        let right = if tail > 0 { 1 + tail } else { 0 };
         // No floor here. `show_refs` above already guarantees the subject
         // `MIN_MESSAGE_W` columns by dropping the decorations that would have
         // taken them, so a floor on top of that only fires when the row is out
@@ -228,9 +240,9 @@ pub(super) fn graph_list_lines(
                 Style::default().fg(colors::SURFACE),
             ));
         }
-        if stat_len > 0 {
+        if tail > 0 {
             row.push(Span::raw(" "));
-            row.extend(stat_spans(churn, add_w, del_w));
+            row.extend(stat_spans(churn, add_w, del_w, tail));
         }
         if is_sel {
             row = wash(row);
@@ -315,16 +327,31 @@ fn graph_prefix_spans_raw(prefix: &str) -> Vec<Span<'static>> {
 /// the row above it does not. `None` -- a graph row deeper than the commit
 /// window -- is the same case with both halves missing.
 ///
-/// No trailing space: the caller budgeted the row against exactly
-/// `stat_tail_width`, so an extra column here pushes the tail onto a line of
-/// its own.
+/// `tail` is the width the caller budgeted, `stat_tail_width` or more: the
+/// churn is right-aligned in it, and a commit with `counts_missing` fills it
+/// with `NOT_DOWNLOADED` instead, or with blanks where the text does not fit.
+///
+/// No trailing space: the row was budgeted against exactly `tail`, so an
+/// extra column here pushes the tail onto a line of its own.
 fn stat_spans(
     commit: Option<&crate::model::Commit>,
     add_w: usize,
     del_w: usize,
+    tail: usize,
 ) -> Vec<Span<'static>> {
+    let notice_w = commit.map_or(0, notice_width);
+    if notice_w > 0 && notice_w <= tail {
+        return vec![Span::styled(
+            format!("{NOT_DOWNLOADED:>tail$}"),
+            Style::default().fg(colors::OVERLAY),
+        )];
+    }
     let (insertions, deletions) = commit.map_or((0, 0), |c| (c.insertions, c.deletions));
     let mut spans = Vec::new();
+    let pad = tail.saturating_sub(stat_tail_width(add_w, del_w));
+    if pad > 0 {
+        spans.push(Span::raw(" ".repeat(pad)));
+    }
     if add_w > 0 {
         let text = match insertions {
             0 => String::new(),
@@ -349,6 +376,14 @@ fn stat_spans(
         ));
     }
     spans
+}
+
+/// Columns `commit` wants for `NOT_DOWNLOADED`, zero when it has its counts.
+fn notice_width(commit: &crate::model::Commit) -> usize {
+    match commit.counts_missing {
+        true => NOT_DOWNLOADED.chars().count(),
+        false => 0,
+    }
 }
 
 /// Columns a `+N` or `-N` token occupies, zero when the count is zero and the
@@ -641,6 +676,127 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `busy_repo` with one commit per entry: insertions, deletions and
+    /// `counts_missing`. Every subject is `x` repeated `subject_len` times.
+    fn counted_repo(commits: &[(u32, u32, bool)], subject_len: usize) -> RepoStatus {
+        let mut r = busy_repo();
+        let (commit, line) = (r.commits[0].clone(), r.graph[0].clone());
+        r.commits.clear();
+        r.graph.clear();
+        for (i, &(insertions, deletions, counts_missing)) in commits.iter().enumerate() {
+            let hash = format!("c{i:06}");
+            let message = "x".repeat(subject_len);
+            r.commits.push(crate::model::Commit {
+                hash: hash.clone(),
+                message: message.clone(),
+                insertions,
+                deletions,
+                counts_missing,
+                ..commit.clone()
+            });
+            r.graph.push(crate::model::GraphLine {
+                hash,
+                message,
+                ..line.clone()
+            });
+        }
+        r
+    }
+
+    fn list_rows(r: &RepoStatus, width: usize, limit: Option<usize>) -> Vec<Line<'static>> {
+        graph_list_lines(r, width, usize::MAX, limit, &mut None)
+    }
+
+    /// FZ-128: a commit whose files the clone lacks says so where its
+    /// counts would be, flush right and dim; a commit with counts, or with
+    /// nothing to count, does not.
+    #[test]
+    fn a_commit_without_its_files_says_not_downloaded() {
+        let r = counted_repo(&[(3, 1, false), (0, 0, true), (0, 0, false)], 12);
+        let rows = list_rows(&r, 80, None);
+        assert!(span_text(&rows[0].spans).ends_with("+3 -1"));
+        assert!(span_text(&rows[1].spans).ends_with("\u{b7} not downloaded"));
+        for row in [0, 2] {
+            let text = span_text(&rows[row].spans);
+            assert!(!text.contains(NOT_DOWNLOADED), "{text:?}");
+        }
+        let notice = rows[1]
+            .spans
+            .iter()
+            .find(|s| s.content.contains(NOT_DOWNLOADED))
+            .expect("no span holds the text");
+        assert_eq!(notice.style.fg, Some(colors::OVERLAY));
+    }
+
+    /// FZ-128: the text widens the tail to the left, so the rows with
+    /// counts keep `+` and `-` in the columns they had without it, and the
+    /// leaders of all rows stop at one column.
+    #[test]
+    fn a_mixed_list_keeps_its_churn_columns() {
+        let column = |row: &Line, sign: char| {
+            let text = span_text(&row.spans);
+            let digits = text.split(sign).nth(1).expect("no token");
+            let len = digits.chars().take_while(char::is_ascii_digit).count();
+            text.chars().position(|c| c == sign).unwrap() + len
+        };
+        let leader_end = |row: &Line| {
+            let text: Vec<char> = span_text(&row.spans).chars().collect();
+            text.iter()
+                .rposition(|c| *c == '\u{b7}')
+                .expect("no leader")
+        };
+        let mixed = counted_repo(&[(2, 1, false), (0, 0, true), (338, 45, false)], 12);
+        let plain = counted_repo(&[(2, 1, false), (0, 0, false), (338, 45, false)], 12);
+        let (mixed, plain) = (list_rows(&mixed, 80, None), list_rows(&plain, 80, None));
+        for sign in ['+', '-'] {
+            assert_eq!(column(&mixed[0], sign), column(&mixed[2], sign));
+            assert_eq!(column(&mixed[0], sign), column(&plain[0], sign));
+        }
+        for row in &mixed {
+            assert_eq!(row.width(), 80, "{:?}", span_text(&row.spans));
+            assert_eq!(leader_end(row), leader_end(&mixed[1]));
+        }
+    }
+
+    /// FZ-128: the text is whole or absent. It goes when it would leave the
+    /// subject under `MIN_MESSAGE_W`, and the list is then drawn as if no
+    /// commit lacked its files. No row overruns the pane at any width.
+    #[test]
+    fn a_narrow_pane_drops_not_downloaded_whole() {
+        for counts in [(0, 0), (12, 3)] {
+            let of = |missing| counted_repo(&[(counts.0, counts.1, false), (0, 0, missing)], 200);
+            let mut narrowest = None;
+            for width in 30..=100 {
+                let rows = list_rows(&of(true), width, None);
+                for row in &rows {
+                    assert!(row.width() <= width, "{:?}", span_text(&row.spans));
+                }
+                let text = span_text(&rows[1].spans);
+                if text.ends_with(NOT_DOWNLOADED) {
+                    let subject = text.chars().filter(|c| "x\u{2026}".contains(*c)).count();
+                    narrowest.get_or_insert((width, subject));
+                } else {
+                    assert_eq!(narrowest, None, "gone again at {width}: {text:?}");
+                    assert_eq!(rows, list_rows(&of(false), width, None), "at {width}");
+                }
+            }
+            let (width, subject) = narrowest.expect("never drawn");
+            assert!(width > 30, "never dropped");
+            assert_eq!(subject, MIN_MESSAGE_W, "first drawn at {width}");
+        }
+    }
+
+    /// FZ-128: `info` draws six rows, so a commit below them that lacks its
+    /// files takes no width from them.
+    #[test]
+    fn an_undrawn_commit_without_files_does_not_widen_the_tail() {
+        let of = |missing| counted_repo(&[(2, 1, false), (0, 0, missing)], 200);
+        assert_eq!(
+            list_rows(&of(true), 80, Some(1)),
+            list_rows(&of(false), 80, Some(1))
+        );
     }
 
     /// The expanded view reproduces `git log --graph`, so its node stays `*`.

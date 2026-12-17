@@ -1788,6 +1788,45 @@ fn a_narrow_inspector_stacks_the_files_under_the_message() {
     );
 }
 
+/// The inspector alone on a commit with no files listed, so nothing the
+/// commit list draws can answer for it.
+fn fileless_inspector(width: u16, counts_missing: bool) -> Vec<String> {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    let mut repo = list_repo(1);
+    repo.commits[0].insertions = 0;
+    repo.commits[0].counts_missing = counts_missing;
+    let mut app = crate::app::App::new(vec![repo], "h".to_string(), width, 20);
+    app.history_view = crate::app::HistoryView::Commits;
+    let mut term = Terminal::new(TestBackend::new(width, 20)).unwrap();
+    term.draw(|f| super::inspector::render_inspector(f, f.area(), &app))
+        .unwrap();
+    let buf = term.backend().buffer().clone();
+    (0..20)
+        .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect())
+        .collect()
+}
+
+/// FZ-128: a commit whose files the clone lacks keeps its changed files
+/// section, which says so in place of the list and the totals, in both
+/// layouts. A commit that has no files to list (a merge) has no section.
+#[test]
+fn the_inspector_says_a_commits_files_are_not_downloaded() {
+    for width in [60, 160] {
+        let screen = fileless_inspector(width, true);
+        let header = row_of(&screen, "changed files");
+        assert!(!screen[header].contains('('), "{:?}", screen[header]);
+        assert_eq!(row_of(&screen, crate::model::NOT_DOWNLOADED), header + 1);
+
+        let screen = fileless_inspector(width, false).join("\n");
+        assert!(screen.contains("feat: thing 0"), "{screen}");
+        for absent in ["changed files", crate::model::NOT_DOWNLOADED] {
+            assert!(!screen.contains(absent), "{screen}");
+        }
+    }
+}
+
 /// Stepping the cursor with `j` must keep it on the pane in every view.
 ///
 /// `graph_list_lines` reported the selected row in its own coordinates

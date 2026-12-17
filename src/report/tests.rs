@@ -681,3 +681,56 @@ fn print_mode_reads_the_commit_limit() {
         "{full}\n{one}"
     );
 }
+
+/// FZ-128: a commit whose files the clone lacks says so in the stat
+/// position, with `-s` and without it, since a changed row draws counts
+/// either way. A commit with counts, or with nothing to count, never does.
+#[test]
+fn a_printed_commit_without_its_files_says_not_downloaded() {
+    let commit = |hash: &str, insertions, counts_missing| crate::model::Commit {
+        hash: hash.to_string(),
+        message: "Pull me".to_string(),
+        body: String::new(),
+        author: "Ann".to_string(),
+        date: None,
+        insertions,
+        deletions: 0,
+        files: vec![],
+        counts_missing,
+    };
+    let commits = [
+        commit("aaaaaaa", 4, false),
+        commit("bbbbbbb", 0, true),
+        commit("ccccccc", 0, false),
+    ];
+    let lines = |stat, commits: &[crate::model::Commit]| {
+        let report = Report {
+            layout: Layout {
+                width: 100,
+                glyphs: false,
+            },
+            home: Path::new("/"),
+            active: &[],
+            author: None,
+            stat,
+            commits: None,
+            releases: false,
+            prs: false,
+            counts: Counts::default(),
+        };
+        report.lines_of(commits)
+    };
+
+    for stat in [false, true] {
+        let text = strip_ansi(&lines(stat, &commits));
+        let drawn: Vec<_> = text.lines().collect();
+        assert!(drawn[0].ends_with("\u{b7} +4  Ann"), "-s {stat}: {text}");
+        assert!(
+            drawn[1].ends_with("\u{b7} not downloaded  Ann"),
+            "-s {stat}: {text}"
+        );
+        assert!(drawn[2].ends_with("\u{b7} Ann"), "-s {stat}: {text}");
+        let width = |line: &str| line.chars().count();
+        assert_eq!(width(drawn[1]), width(drawn[0]), "-s {stat}: {text}");
+    }
+}

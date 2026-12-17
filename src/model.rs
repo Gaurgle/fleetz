@@ -78,6 +78,10 @@ pub struct Commit {
     pub counts_missing: bool,
 }
 
+/// What a commit line says in place of its counts when `counts_missing`,
+/// in the dashboard and in print mode alike.
+pub const NOT_DOWNLOADED: &str = "not downloaded";
+
 /// CI/check status for the default branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CiStatus {
