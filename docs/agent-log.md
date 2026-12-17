@@ -291,6 +291,29 @@ first (from `git log --merges main`).
 
 ### 2026-12-17
 
+- **#154 (FZ-97), fleetz launches as fast as its baseline again.**
+  Merged `8637270` about 20:00 CET in the unattended run. Base
+  `283e317`, commit `6e2774b`. Finding: an ordinary warm launch did not
+  regress in the code; every git start through the macOS stub got slower
+  (8.4 to 13.2 ms); a launch with a fetch due regressed by FZ-04
+  (`f8a54c0`, 507 to 10,620 ms with one failing remote) and less by
+  FZ-126 (`41fc9c4`). Fix (ruling 1): `git.rs::git_program` asks `xcrun`
+  once, off the launch path, and starts the real git; large warm launch
+  2356 to 790 ms, small 545 to 222 ms. The larger fix is FZ-130 (#187),
+  filed under this issue's own words. His answer to the failing clones,
+  12-17: "that shouldnt matter, it shouldnt depend on status of repos."
+  Remember at the end: nothing to keep, the finding is in
+  `docs/performance-baseline.md`.
+  - Observed, out of scope: `src/git.rs:22`, `FETCH_STALL_LIMIT` cuts
+    the first filtered fetch of a large clone while git still copies
+    local history; `src/engine/assembly.rs:324`, one slow repo holds
+    every row, because the load lands as a single event;
+    `docs/performance-baseline.md`, the original `vt.py` can match
+    loading-field noise as a row, so the recorded case B first-row
+    numbers may be affected.
+  - FZ-97: review accepted first; fix cycles 0; owner decisions 0;
+    worker 132; review 6; models hard/hard; usage 339,004; 116,884
+
 - **#186 (FZ-128), a commit without counts says not downloaded.**
   Dispatched on his "you do the tickets that makes sense", merged
   `283e317` at 17:36 CET in the unattended run he switched on the same

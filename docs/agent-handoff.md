@@ -36,12 +36,12 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-128 (#186) Done 12-17, merge `283e317` (log, record on the issue).
-- FZ-97 (#154): In progress, cause found, worker on the small fix of
-  ruling 1 (issue). It runs alone: other builds would skew its times.
-- FZ-130 (#187): the larger launch fix, added to the run after FZ-97
-  on his word 12-17 (issue); `fz-architect`'s check is running.
-- Wait on his word: FZ-84 (#141, written before FZ-64's tabs; needs
+- FZ-128 (#186) and FZ-97 (#154) Done 12-17, merges `283e317` and
+  `8637270` (log, records on the issues).
+- FZ-130 (#187): In progress, worker running, record on the issue. It
+  runs alone: other builds would skew its times.
+- Wait on his word: a ticket for the slow local repo that holds every
+  row (#187, end of ruling 1), FZ-84 (#141, written before FZ-64's tabs; needs
   edits to existing title tests), the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
   FZ-114 (#171, not on the board), FZ-125 (#182), the survey seams
   (log, "Survey after the app-split batch"); FZ-83, FZ-95 follow-ups.
@@ -53,6 +53,6 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Review FZ-97's fix, then FZ-130, FZ-92 and FZ-90 for his look. Owed: the
+Review FZ-130, then FZ-92 and FZ-90 for his look. Owed: the
 waiting tickets explained one by one ("the build label" is
 untraceable).
