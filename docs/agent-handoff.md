@@ -14,9 +14,9 @@ sense". The previous lead `4ebb943a` released it 2026-12-10 13:55.
 `v0.7.1` is tagged; `main` was `22440aa`, CI green, at takeover.
 
 **Unattended run**, his word 2026-12-17, "you can do the autonomous
-mode". Scope, in order: FZ-128, FZ-97, FZ-130, then FZ-92 (#149) and
-FZ-90 (#147) built to Ready to integrate for his look, not merged. Cap:
-those five tickets, or 2026-12-18 05:00 CET. Stop: a safe-merge condition
+mode". Scope: FZ-128, FZ-97, FZ-130. He asked at 21:07 for "a good
+place to stop soon", so FZ-92 and FZ-90 left the scope and the run ends
+with FZ-130. Cap: 2026-12-18 05:00 CET. Stop: a safe-merge condition
 fails or is unclear, a blocker survives two fix cycles, `main` CI red,
 usage limit near. Merge opt-in `claude.agentMergeUntil` is set to the
 cap on his yes to the guard; unset it when the run ends.
@@ -38,10 +38,11 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 - FZ-128 (#186) and FZ-97 (#154) Done 12-17, merges `283e317` and
   `8637270` (log, records on the issues).
-- FZ-130 (#187): In progress, worker running, record on the issue. It
-  runs alone: other builds would skew its times.
-- Wait on his word: a ticket for the slow local repo that holds every
-  row (#187, end of ruling 1), FZ-84 (#141, written before FZ-64's tabs; needs
+- FZ-130 (#187): review 1 found one blocker; rework round 1 of 2 is
+  running (ruling 2 on the issue).
+- FZ-131 (#188): the slow local history, filed on his yes 12-17, in
+  Backlog; after FZ-130, with `fz-architect`'s check first.
+- Wait on his word: FZ-84 (#141, written before FZ-64's tabs; needs
   edits to existing title tests), the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
   FZ-114 (#171, not on the board), FZ-125 (#182), the survey seams
   (log, "Survey after the app-split batch"); FZ-83, FZ-95 follow-ups.
@@ -53,6 +54,7 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Review FZ-130, then FZ-92 and FZ-90 for his look. Owed: the
+Review and merge FZ-130, then end the run and release the baton. Next
+candidates on his word: FZ-131, FZ-92 (#149), FZ-90 (#147). Owed: the
 waiting tickets explained one by one ("the build label" is
 untraceable).
