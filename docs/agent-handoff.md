@@ -40,8 +40,8 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
   `8637270` (log, records on the issues).
 - FZ-130 (#187): review 1 found one blocker; rework round 1 of 2 is
   running (ruling 2 on the issue).
-- FZ-131 (#188): the slow local history, filed on his yes 12-17, in
-  Backlog; after FZ-130, with `fz-architect`'s check first.
+- Filed on his yes 12-17, Backlog: FZ-131 (#188, slow local history,
+  architect's check first), FZ-132 (#189, small files with a fetch).
 - Wait on his word: FZ-84 (#141, written before FZ-64's tabs; needs
   edits to existing title tests), the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
   FZ-114 (#171, not on the board), FZ-125 (#182), the survey seams
@@ -55,6 +55,6 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 ## Next step
 
 Review and merge FZ-130, then end the run and release the baton. Next
-candidates on his word: FZ-131, FZ-92 (#149), FZ-90 (#147). Owed: the
+candidates on his word: FZ-132, FZ-131, FZ-92 (#149), FZ-90 (#147). Owed: the
 waiting tickets explained one by one ("the build label" is
 untraceable).
