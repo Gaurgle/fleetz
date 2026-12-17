@@ -1080,7 +1080,8 @@ Cases the old fixtures do not have, on the small fleet:
 | One repo whose 200-commit stat log takes 2.4 s | 5 | 4.2-4.8 | 2432 / 2448 / 2537 | 2468 / 2586 / 2646 |
 
 - The 60 MB case took 47,384 ms on v0.6.2 (n=3), which had no wall-clock
-  limit. `28ebba7` gave up at 30 s.
+  limit. `28ebba7` gave up at 30 s. A first batch (v0.6.2 at 30,572 ms, n=3)
+  was replaced after `extend.py` changed, so the table holds the rerun.
 - The 600 MB case happens once per clone. Git copies the history into a new
   pack and prints nothing, so `FETCH_STALL_LIMIT` cuts it at 30 s; by hand the
   fetch took 52 s. The next launches took 583 and 483 ms.
@@ -1130,6 +1131,31 @@ First useful row, min / median / max in ms, n=10, interleaved. Base is
   name them, and git names only `MANPATH`. Exec path, config and the commands
   a fetch runs are identical.
 
+### Fix: rows before fetches
+
+Since FZ-130 ([#187](https://github.com/Gaurgle/fleetz/issues/187)) a launch
+draws its rows first and then fetches the stale remotes in one background
+batch. Base is `6e2774b`, the git stub fix above. Interleaved, min / median /
+max in ms; CPU is the median process tree, user / sys. Measured on 2026-12-17,
+20:28 to 20:32 CET, after waiting for another session's build to end.
+
+| Case | Fleet | n | Load | First useful row, base | With the fix | Last fetch done, base | With the fix | CPU base | CPU with the fix |
+|---|---|---|---|---|---|---|---|---|---|
+| F | small | 10 | 9.0-13.7 | 335 / 341 / 394 | 189 / 215 / 228 | 170 / 177 / 213 | 340 / 370 / 394 | 0.69 / 0.89 s | 0.85 / 1.17 s |
+| | large | 10 | 8.0-10.5 | 1514 / 1564 / 1864 | 748 / 793 / 817 | 787 / 810 / 874 | 1578 / 1657 / 1833 | 3.86 / 4.98 s | 4.70 / 6.27 s |
+| One remote fails after 10 s, and has failed before | small | 5 | 4.9-6.6 | 10,225 / 10,234 / 10,245 | 188 / 198 / 210 | | | 0.69 / 0.71 s | 0.51 / 0.73 s |
+| A | small | 10 | 4.3-5.3 | 190 / 196 / 252 | 188 / 194 / 247 | | | 0.50 / 0.72 s | 0.50 / 0.70 s |
+| | large | 10 | 4.3-8.3 | 733 / 766 / 882 | 741 / 771 / 879 | | | 2.55 / 3.47 s | 2.54 / 3.51 s |
+
+- The first row no longer depends on the fetches: F and the failing remote now
+  take what A takes.
+- The fetches end later than before, because they start after the rows: large,
+  about 90 ms after the base drew its first row. A fetched row is probed twice,
+  once to draw it and once after its fetch, which is the extra CPU in F.
+- "Last fetch done" is the newest `FETCH_HEAD` write since the launch, with all
+  10 or 60 clones fetched in every run. The failing case has none: it was quit
+  while that fetch ran.
+
 ### Limitations
 
 - What on the machine made git starts slower was not split out: OS, git and
@@ -1164,6 +1190,10 @@ PRE=': > $R/home/repos/fx-000/.git/FETCH_HEAD' \
   python3 batch.py Xfail 5 $O=small-fail $N=small-fail
 python3 summarize.py logs/Xfail.jsonl first_row load1
 ```
+
+For "last fetch done", keep a run open before it quits until every `fx-`
+`FETCH_HEAD` is non-empty and newer than `t0_epoch`, and record the newest
+mtime.
 
 For the empty `FETCH_HEAD` case, set `remote.origin.uploadpack` to
 `sleep 1; git-upload-pack` in every `fx-` clone, use one fleet per binary, and

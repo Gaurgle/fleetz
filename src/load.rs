@@ -6,6 +6,7 @@ use crate::engine::{
 use crate::event::{AppEvent, LoadKind, LoadResult};
 use crate::model::RepoStatus;
 use crate::poll::limited_status;
+use crate::sweep::{start_fetch_batch, start_rebuild_batch};
 use crate::{app, config, github, model, time, ui, window_state};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -28,6 +29,10 @@ fn apply_groups(repos: &mut [RepoStatus], config: &config::Config) {
 /// keeps painting and accepting keys throughout. `bypass_cache` is what makes
 /// `R` see a just-pushed repo. Not for window applies: those are a pure
 /// re-filter and go through `spawn_window_apply`.
+///
+/// `R` fetches its stale remotes before it builds its rows. The initial load
+/// only names them, so no remote can hold the first screen; `land_load`
+/// fetches them once the rows are up (FZ-130).
 #[allow(clippy::too_many_arguments)] // one call spine; a params struct would only rename the problem
 pub(crate) fn spawn_load(
     tx: &tokio::sync::mpsc::UnboundedSender<AppEvent>,
@@ -49,6 +54,8 @@ pub(crate) fn spawn_load(
     let config = config.clone();
     let repo_dir = repo_dir.to_path_buf();
     let fetch_claims = fetch_claims.clone();
+    let git_fetch = !matches!(kind, LoadKind::Initial);
+    let started = chrono::Local::now();
     tokio::spawn(async move {
         let mode = args.mode();
         let result = load_repos(
@@ -58,6 +65,7 @@ pub(crate) fn spawn_load(
             &mode,
             window,
             bypass_cache,
+            git_fetch,
             &fetch_claims,
             &size_held,
         )
@@ -65,12 +73,14 @@ pub(crate) fn spawn_load(
         .map(|(repos, notes, dataset, calendar, source, meta)| {
             Box::new(LoadResult {
                 kind,
+                started,
                 repos,
                 header: notes.header,
                 dataset: Some(dataset),
                 github_calendar: calendar,
                 source,
                 ambiguity: notes.ambiguity,
+                stale: notes.stale,
                 meta,
             })
         });
@@ -97,6 +107,7 @@ pub(crate) fn spawn_window_apply(
     let config = config.clone();
     let repo_dir = repo_dir.to_path_buf();
     let fetch_claims = app.fetch.claims().clone();
+    let started = chrono::Local::now();
     tokio::spawn(async move {
         let cutoff = w.cutoff(config.work_start, config.work_end);
         let header = w.label(config.work_start, config.work_end);
@@ -114,7 +125,7 @@ pub(crate) fn spawn_window_apply(
             &HashSet::new(),
         )
         .await
-        .map(|(repos, notes)| Box::new(window_apply_result(w, repos, notes)))
+        .map(|(repos, notes)| Box::new(window_apply_since(started, w, repos, notes)))
         .map_err(LoadError::from);
         let _ = tx.send(AppEvent::Loaded(result));
     });
@@ -141,6 +152,7 @@ pub(crate) fn spawn_memory_rebuild(
     let repo_dir = repo_dir.to_path_buf();
     let fetch_claims = app.fetch.claims().clone();
     let size_held = size_held_rows(&app.repos);
+    let started = chrono::Local::now();
     tokio::spawn(async move {
         let mode = args.mode();
         let result = match resolve_cutoff(window, &mode, &config) {
@@ -158,7 +170,7 @@ pub(crate) fn spawn_memory_rebuild(
                 &size_held,
             )
             .await
-            .map(|(repos, notes)| Box::new(memory_rebuild_result(repos, notes)))
+            .map(|(repos, notes)| Box::new(memory_rebuild_since(started, repos, notes)))
             .map_err(LoadError::from),
             Err(e) => Err(LoadError::from(e)),
         };
@@ -168,9 +180,14 @@ pub(crate) fn spawn_memory_rebuild(
 
 /// What a rebuild from memory delivers: rows and notes, nothing fetched from
 /// GitHub, so the dataset, calendar and coverage in the app stay as they are.
-pub(crate) fn memory_rebuild_result(repos: Vec<RepoStatus>, notes: ViewNotes) -> LoadResult {
+fn memory_rebuild_since(
+    started: chrono::DateTime<chrono::Local>,
+    repos: Vec<RepoStatus>,
+    notes: ViewNotes,
+) -> LoadResult {
     LoadResult {
         kind: LoadKind::FromMemory,
+        started,
         repos,
         header: notes.header,
         dataset: None,
@@ -179,18 +196,37 @@ pub(crate) fn memory_rebuild_result(repos: Vec<RepoStatus>, notes: ViewNotes) ->
         // real attempt left (amendment 5).
         source: app::DatasetSource::Local,
         ambiguity: notes.ambiguity,
+        stale: notes.stale,
         meta: None,
     }
 }
 
-/// What a window apply delivers: rows and notes, and nothing fetched.
+/// `memory_rebuild_since` for a rebuild nothing overlapped.
+#[cfg(test)]
+pub(crate) fn memory_rebuild_result(repos: Vec<RepoStatus>, notes: ViewNotes) -> LoadResult {
+    memory_rebuild_since(chrono::Local::now(), repos, notes)
+}
+
+/// `window_apply_since` for an apply nothing overlapped.
+#[cfg(test)]
 fn window_apply_result(
+    w: time::TimeWindow,
+    repos: Vec<RepoStatus>,
+    notes: ViewNotes,
+) -> LoadResult {
+    window_apply_since(chrono::Local::now(), w, repos, notes)
+}
+
+/// What a window apply delivers: rows and notes, and nothing fetched.
+fn window_apply_since(
+    started: chrono::DateTime<chrono::Local>,
     w: time::TimeWindow,
     repos: Vec<RepoStatus>,
     notes: ViewNotes,
 ) -> LoadResult {
     LoadResult {
         kind: LoadKind::WindowApply(w),
+        started,
         repos,
         header: notes.header,
         dataset: None,
@@ -202,14 +238,92 @@ fn window_apply_result(
         // Discovery runs again, so the ambiguity rides along like any
         // load's.
         ambiguity: notes.ambiguity,
+        stale: notes.stale,
         // Nothing was fetched: the app keeps the dataset's coverage, which
         // the header note above was drawn from.
         meta: None,
     }
 }
 
+/// `AppEvent::Loaded`: land the load, then fetch what a launch left unfetched
+/// (FZ-130), in one batch. After the landing, because the batch is planned
+/// over the rows and size holds that landing made. The list is the landed
+/// load's own. `R` ran its fetches already, a window apply asks for none, a
+/// rebuild from memory ran its own or asks for none, and a load that failed
+/// starts nothing.
+///
+/// Any load can also have probed a row before a fetch that landed while it
+/// ran, and its rows replace the fetched ones. Those rows are rebuilt without
+/// a fetch (`fetched_during`), not given their old counts back: the load may
+/// as well have probed after the fetch. A path in both lists is only rebuilt:
+/// its remote was just asked, and a rebuild beside a fetch of the same row
+/// could land the older probes last again.
+pub(crate) fn land_load(
+    app: &mut App,
+    config: &config::Config,
+    result: Result<Box<LoadResult>, LoadError>,
+    tx: &tokio::sync::mpsc::UnboundedSender<AppEvent>,
+    author: &Option<String>,
+) {
+    let window_store = window_state::WindowState::new();
+    land_load_saving_to(app, config, result, tx, author, &window_store);
+}
+
+/// `land_load` with the window store passed in, as for
+/// `apply_load_result_saving_to`.
+fn land_load_saving_to(
+    app: &mut App,
+    config: &config::Config,
+    result: Result<Box<LoadResult>, LoadError>,
+    tx: &tokio::sync::mpsc::UnboundedSender<AppEvent>,
+    author: &Option<String>,
+    window_store: &window_state::WindowState,
+) {
+    // Both read before the landing: it consumes the list, and it replaces the
+    // rows whose facts say which fetches landed.
+    let mut due = fetches_after_landing(&result);
+    let outdated = match &result {
+        Ok(lr) => fetched_during(&app.repos, lr.started),
+        Err(_) => HashSet::new(),
+    };
+    due.retain(|path| !outdated.contains(path));
+    apply_load_result_saving_to(app, config, result, window_store);
+    start_fetch_batch(app, tx, due, author.clone());
+    start_rebuild_batch(app, tx, outdated, author.clone());
+}
+
+/// The rows a load that began at `started` may have probed before their
+/// fetch, by display path, judged on `rows`, the ones it is about to replace:
+/// a fetch the load ran itself is on its own rows only, which were probed
+/// after it.
+///
+/// `last_attempt`, not `last_success`: a failed fetch can have moved refs too
+/// (git prunes first, and one ref it cannot lock fails the fetch while the
+/// others move). Both times are read on the event loop, the landing's in
+/// `land_repo_update` and the load's before its task is spawned, so a fetch
+/// that landed first has the earlier or the same time. The same time counts as
+/// during: a needless rebuild costs a few probes, a missed one a wrong row.
+fn fetched_during(
+    rows: &[RepoStatus],
+    started: chrono::DateTime<chrono::Local>,
+) -> HashSet<String> {
+    rows.iter()
+        .filter(|r| r.fetch.last_attempt.is_some_and(|at| at >= started))
+        .filter_map(|r| r.path.clone())
+        .collect()
+}
+
+/// The display paths to fetch once `result` has landed (`land_load`).
+fn fetches_after_landing(result: &Result<Box<LoadResult>, LoadError>) -> Vec<String> {
+    match result {
+        Ok(lr) if matches!(lr.kind, LoadKind::Initial) => lr.stale.clone(),
+        _ => Vec::new(),
+    }
+}
+
 /// Swap a finished load into the app, preserving UI state (selection is
 /// clamped, groups re-applied), and say what happened.
+#[cfg(test)]
 pub(crate) fn apply_load_result(
     app: &mut App,
     config: &config::Config,
@@ -218,9 +332,9 @@ pub(crate) fn apply_load_result(
     apply_load_result_saving_to(app, config, result, &window_state::WindowState::new());
 }
 
-/// `apply_load_result` with the store a window apply persists its window to
-/// passed in, so a test can land a window apply without writing the user's
-/// saved window.
+/// Swap a finished load into the app, preserving UI state, and say what
+/// happened. The store a window apply persists its window to is passed in, so
+/// a test can land a window apply without writing the user's saved window.
 pub(crate) fn apply_load_result_saving_to(
     app: &mut App,
     config: &config::Config,

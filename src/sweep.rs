@@ -74,19 +74,26 @@ pub(crate) fn land_repo_update(
 
 /// Snapshot the repos that have a local path, as sweep targets.
 fn sweep_targets(app: &App, only: Option<usize>) -> Vec<SweepTarget> {
-    let to_target = |r: &RepoStatus| {
-        let display = r.path.clone()?;
-        let expanded = shellexpand::tilde(&display).to_string();
-        Some(SweepTarget {
-            display_path: display,
-            fs_path: std::path::PathBuf::from(expanded),
-            old: Box::new(r.clone()),
-        })
-    };
     match only {
-        Some(i) => app.repos.get(i).and_then(to_target).into_iter().collect(),
-        None => app.repos.iter().filter_map(to_target).collect(),
+        Some(i) => app
+            .repos
+            .get(i)
+            .and_then(sweep_target)
+            .into_iter()
+            .collect(),
+        None => app.repos.iter().filter_map(sweep_target).collect(),
     }
+}
+
+/// One row as a sweep target, or `None` when it has no clone.
+fn sweep_target(repo: &RepoStatus) -> Option<SweepTarget> {
+    let display = repo.path.clone()?;
+    let expanded = shellexpand::tilde(&display).to_string();
+    Some(SweepTarget {
+        display_path: display,
+        fs_path: std::path::PathBuf::from(expanded),
+        old: Box::new(repo.clone()),
+    })
 }
 
 /// Kick off a background sweep of every repo with a local path. Each repo is
@@ -247,6 +254,70 @@ pub(crate) fn start_single_sweep(
         do_fetch,
         FetchAsk::for_single_sweep(automatic),
     );
+    spawn_sweep(
+        tx.clone(),
+        targets,
+        do_fetch,
+        &plan,
+        author,
+        false,
+        contrib_probe(app),
+        app.fetch.claims(),
+    );
+}
+
+/// Fetch and rebuild the rows at these display paths as one batch: the stale
+/// remotes a launch drew without fetching (FZ-130), and the remotes a GitHub
+/// poll saw move. One plan and one `spawn_sweep`, because each `spawn_sweep`
+/// brings its own permits: a sweep per path would run every fetch at once
+/// instead of `FETCH_CONCURRENCY` at a time.
+///
+/// An automatic ask, so `FetchState::plan` applies the timeout and size holds
+/// and refuses a path whose fetch is already running. Takes no sweep lock,
+/// like `start_single_sweep`. A path with no row is dropped, and each path is
+/// taken once: a second target would be refused the first one's claim, and the
+/// plan's skip, which is by path, would then leave both unfetched.
+pub(crate) fn start_fetch_batch(
+    app: &mut App,
+    tx: &tokio::sync::mpsc::UnboundedSender<AppEvent>,
+    paths: impl IntoIterator<Item = String>,
+    author: Option<String>,
+) {
+    start_batch(app, tx, paths, true, author);
+}
+
+/// Rebuild the rows at these display paths without a fetch, as one batch:
+/// those a load may have probed before a fetch that landed while it ran
+/// (`load::land_load`). It claims nothing, and each result lands by path, so
+/// one still running when another load lands updates that load's row.
+pub(crate) fn start_rebuild_batch(
+    app: &mut App,
+    tx: &tokio::sync::mpsc::UnboundedSender<AppEvent>,
+    paths: impl IntoIterator<Item = String>,
+    author: Option<String>,
+) {
+    start_batch(app, tx, paths, false, author);
+}
+
+/// The body of `start_fetch_batch` and `start_rebuild_batch`.
+fn start_batch(
+    app: &mut App,
+    tx: &tokio::sync::mpsc::UnboundedSender<AppEvent>,
+    paths: impl IntoIterator<Item = String>,
+    do_fetch: bool,
+    author: Option<String>,
+) {
+    let mut wanted: HashSet<String> = paths.into_iter().collect();
+    let targets: Vec<SweepTarget> = app
+        .repos
+        .iter()
+        .filter(|r| r.path.as_ref().is_some_and(|path| wanted.remove(path)))
+        .filter_map(sweep_target)
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let plan = plan_sweep_fetch(app, &targets, do_fetch, FetchAsk::Automatic);
     spawn_sweep(
         tx.clone(),
         targets,

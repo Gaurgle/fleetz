@@ -165,8 +165,9 @@ userinfo never appearing in the detail.
    lists the paths a sweep is fetching (`FetchState::claims`), and
    every sweep selection, automatic or `f`/`F`, sweeps such a path without
    fetching it again. The landed outcome ends the entry, as does the
-   `SWEEP_STUCK_AFTER` expiry. A launch or `R` load runs its fetches itself
-   and does not take part.
+   `SWEEP_STUCK_AFTER` expiry. An `R` load runs its fetches itself and does
+   not take part; a launch load runs none, and its batch takes part as a sweep
+   does (FZ-130).
 3. **2026-10-20, a progress-aware limit and the claim at permit** (FZ-35a,
    [#84](https://github.com/Gaurgle/fleetz/issues/84), the spec
    `docs/superpowers/specs/2026-10-20-fetch-progress-and-cap-design.md`

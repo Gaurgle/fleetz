@@ -311,12 +311,14 @@ pub(crate) fn launch(app: &mut App, kind: LoadKind, source: app::DatasetSource) 
         &config::Config::default(),
         Ok(Box::new(LoadResult {
             kind,
+            started: chrono::Local::now(),
             repos: Vec::new(),
             header: "h".to_string(),
             dataset: Some(Vec::new()),
             github_calendar: None,
             source,
             ambiguity: None,
+            stale: Vec::new(),
             meta: None,
         })),
     );
@@ -362,12 +364,14 @@ pub(crate) fn reload_lands(app: &mut App, source: app::DatasetSource) {
         &config::Config::default(),
         Ok(Box::new(LoadResult {
             kind: LoadKind::Reload,
+            started: chrono::Local::now(),
             repos: vec![repo],
             header: "h".to_string(),
             dataset: Some(Vec::new()),
             github_calendar: None,
             source,
             ambiguity: None,
+            stale: Vec::new(),
             meta: None,
         })),
     );
@@ -921,12 +925,14 @@ fn land_load(
         &config::Config::default(),
         Ok(Box::new(LoadResult {
             kind,
+            started: chrono::Local::now(),
             repos: Vec::new(),
             header: "last 2 days".to_string(),
             dataset: Some(Vec::new()),
             github_calendar: None,
             source: app::DatasetSource::Network,
             ambiguity: ambiguity.map(str::to_string),
+            stale: Vec::new(),
             meta: None,
         })),
         store,
@@ -1296,6 +1302,77 @@ pub(crate) fn wt_scratch(tag: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// `n` clones at `<scratch>/repos/repo-<i>` whose upload-pack writes an `s`
+/// line to the returned log when a fetch starts, waits, and writes an `e` line
+/// when it ends (`most_at_once`). The app holds one row per clone.
+pub(crate) fn counted_fleet(scratch: &Path, n: usize) -> (App, PathBuf) {
+    let (upstream, log) = (scratch.join("up"), scratch.join("fetches.log"));
+    id_repo(&upstream, None, false);
+    let script = scratch.join("upload-pack.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "echo s >> '{0}'\nsleep 0.3\ngit upload-pack \"$@\"\necho e >> '{0}'\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    let repos = (0..n)
+        .map(|i| {
+            let clone = scratch.join("repos").join(format!("repo-{i}"));
+            wt_sh(
+                scratch,
+                &[
+                    "git",
+                    "clone",
+                    "-q",
+                    &path_arg(&upstream),
+                    &path_arg(&clone),
+                ],
+            );
+            let pack = format!("sh '{}'", script.display());
+            wt_sh(
+                &clone,
+                &["git", "config", "remote.origin.uploadpack", &pack],
+            );
+            let mut row = test_repo();
+            row.name = format!("repo-{i}");
+            row.path = Some(path_arg(&clone));
+            row
+        })
+        .collect();
+    (App::new(repos, "h".to_string(), 120, 44), log)
+}
+
+/// How many fetches `counted_fleet`'s log saw, and the most at one time.
+pub(crate) fn most_at_once(log: &Path) -> (usize, usize) {
+    let (mut started, mut running, mut most) = (0, 0usize, 0);
+    for line in std::fs::read_to_string(log).unwrap().lines() {
+        if line == "s" {
+            started += 1;
+            running += 1;
+            most = most.max(running);
+        } else {
+            running -= 1;
+        }
+    }
+    (started, most)
+}
+
+/// Every event until each sender is gone, so until a sweep has ended.
+pub(crate) async fn drain(mut rx: tokio::sync::mpsc::UnboundedReceiver<AppEvent>) -> Vec<AppEvent> {
+    let mut events = Vec::new();
+    let all = async {
+        while let Some(event) = rx.recv().await {
+            events.push(event);
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(60), all)
+        .await
+        .expect("the sweep never ended");
+    events
 }
 
 /// A repo with one commit on `main` and an idle branch `spare`, at
@@ -2373,6 +2450,7 @@ fn s22a_a_discarded_answer_on_the_old_token_undoes_nothing() {
         &config,
         Ok(Box::new(LoadResult {
             kind: LoadKind::Reload,
+            started: chrono::Local::now(),
             repos: Vec::new(),
             header: "h".to_string(),
             dataset: Some(Vec::new()),
@@ -2382,6 +2460,7 @@ fn s22a_a_discarded_answer_on_the_old_token_undoes_nothing() {
                 written: None,
             },
             ambiguity: None,
+            stale: Vec::new(),
             meta: Some(github::FetchMeta {
                 budget: Some(b.clone()),
                 ..Default::default()
@@ -2563,12 +2642,14 @@ pub(crate) fn land_fetched(
         &config::Config::default(),
         Ok(Box::new(LoadResult {
             kind,
+            started: chrono::Local::now(),
             repos: rows,
             header: "h".to_string(),
             dataset: Some(dataset),
             github_calendar: calendar_total.map(calendar_of),
             source: app::DatasetSource::Network,
             ambiguity: None,
+            stale: Vec::new(),
             meta: Some(github::FetchMeta {
                 account: account.map(str::to_string),
                 ..Default::default()
@@ -2600,6 +2681,7 @@ pub(crate) async fn land_account_rebuild(
     let notes = ViewNotes {
         header: "h".to_string(),
         ambiguity: None,
+        stale: Vec::new(),
     };
     let result = memory_rebuild_result(rows, notes);
     assert!(matches!(result.kind, LoadKind::FromMemory));
