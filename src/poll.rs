@@ -4,7 +4,7 @@ use crate::engine::{carries, names_remote};
 use crate::event::AppEvent;
 use crate::load::{assess_size_holds, spawn_memory_rebuild};
 use crate::model::RepoStatus;
-use crate::sweep::{order_rows_by_activity, start_single_sweep};
+use crate::sweep::{order_rows_by_activity, start_fetch_batch};
 use crate::{app, cache, ci, config, digest, git, github, notes, ui};
 use std::path::Path;
 
@@ -173,14 +173,12 @@ pub(crate) fn apply_github_poll_at(
                         .as_deref()
                         .is_none_or(|path| !app.fetch.held(path, now, app.refresh_interval as i64))
             });
-            for &idx in &moved {
-                start_single_sweep(app, tx, idx, true, true, author.clone());
-            }
-            // A manual `r` keeps spinning until these land.
             let fetched_paths: Vec<String> = moved
                 .iter()
                 .filter_map(|&idx| app.repos[idx].path.clone())
                 .collect();
+            start_fetch_batch(app, tx, fetched_paths.iter().cloned(), author.clone());
+            // A manual `r` keeps spinning until these land.
             if is_latest {
                 app.fetch.settle_refresh_poll(fetched_paths);
             }

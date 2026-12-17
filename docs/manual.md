@@ -239,6 +239,8 @@ automatic fetches (the watch sweep, a push GitHub reports, the refetch after
 an outage) for two watch intervals, then four after a second timeout in a row,
 doubling up to ten minutes. `f` and `F` fetch it regardless; a fetch that
 works, or `r` or `R`, lifts the wait.
+At launch fleetz draws the repos as they are on disk first, then fetches in the
+background the ones whose remote may have moved since their last good fetch.
 A repo is never fetched twice at once: while its fetch runs or waits its turn,
 a sweep, a poll, `f`, `F`, launch or `R` refreshes its local state and lets
 that fetch finish.

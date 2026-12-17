@@ -2,7 +2,7 @@ use crate::app::{App, ApplyProgress};
 use crate::cli::Args;
 use crate::engine::LoadError;
 use crate::input::{handle_key, handle_mouse_input};
-use crate::load::apply_load_result;
+use crate::load::land_load;
 use crate::model::RepoStatus;
 use crate::poll::{
     GITHUB_POLL_STUCK_AFTER, apply_github_poll, ci_tick, expire_stuck_github_poll,
@@ -213,6 +213,10 @@ pub enum LoadKind {
 
 pub struct LoadResult {
     pub kind: LoadKind,
+    /// When the load was started, on the event loop and so before its first
+    /// probe. A row whose fetch landed since may have been probed before that
+    /// fetch, so `load::land_load` rebuilds it.
+    pub started: chrono::DateTime<chrono::Local>,
     pub repos: Vec<RepoStatus>,
     pub header: String,
     /// None for WindowApply (dataset unchanged by a pure re-filter).
@@ -230,6 +234,11 @@ pub struct LoadResult {
     /// `docs/repository-identity-design.md`), naming the first such clone by
     /// path. None when discovery found no ambiguity.
     pub ambiguity: Option<String>,
+    /// The rows of this load whose remote was due a fetch, by display path
+    /// (`ViewNotes::stale`). Only the initial load leaves them to be fetched
+    /// after it lands (`load::land_load`). They travel with the rows they were
+    /// judged beside, so loads that overlap never swap lists.
+    pub stale: Vec<String>,
     /// What the fetch behind `dataset` learned: its coverage and account.
     /// None for a load that fetched nothing (a window apply, `-d`), which
     /// keeps the one `App` holds (C3 in `docs/coverage-cache-design.md`).
@@ -544,7 +553,7 @@ pub(crate) async fn run_event_loop(
             }
             AppEvent::Input(_) => {}
             AppEvent::Loaded(result) => {
-                apply_load_result(app, config, result);
+                land_load(app, config, result, &tx, &args.author);
                 // An account rebuild that waited for this load goes now.
                 start_account_rebuild(app, &tx, args, config, repo_dir);
                 // The field gives way to the finished screen: the paint that

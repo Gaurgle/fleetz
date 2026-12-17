@@ -3,9 +3,10 @@ use crate::engine::PROGRESS_EVENT_GAP;
 use crate::github;
 use crate::tests::{
     MIB, SWEPT_PATH, answer, app_a_b_c_on_b, app_with_pending_repo, assert_poll_fields,
-    assert_sweep_fields, fetch_failed, fleet_app, gh, hold_sizes, id_repo, key, land,
-    missing_paths_app, ok_with, poll, poll_newest_first, poll_says_passed, poll_with,
-    r_during_a_watch_sweep, rebuilt_from, shown, test_repo, timed_out_at, wt_scratch, wt_sh,
+    assert_sweep_fields, counted_fleet, drain, fetch_failed, fleet_app, gh, hold_sizes, id_repo,
+    key, land, missing_paths_app, most_at_once, ok_with, poll, poll_newest_first, poll_says_passed,
+    poll_with, r_during_a_watch_sweep, rebuilt_from, shown, test_repo, timed_out_at, wt_scratch,
+    wt_sh,
 };
 
 /// A missing key is never "unchanged": two sweeps whose ref queries both
@@ -832,4 +833,114 @@ fn a_sweep_landing_applies_an_order_a_search_held_back() {
     apply_sweep_done(&mut app, chrono::Local::now());
     assert_eq!(shown(&app), ["c", "a", "b"]);
     assert_eq!(app.selected_repo().map(|r| r.name.as_str()), Some("b"));
+}
+
+/// FZ-130 (#187): the batch runs under one set of permits, where a sweep per
+/// path would run all nine fetches at once. Each path is fetched once, one
+/// named twice or drawn on two rows included, a path with no row is dropped,
+/// and the batch neither takes the sweep lock nor reports a finished sweep.
+#[tokio::test]
+async fn a_fetch_batch_stays_inside_the_fetch_permits() {
+    let scratch = wt_scratch("batch_permits");
+    let (mut app, log) = counted_fleet(&scratch, 9);
+    let mut paths: Vec<String> = app.repos.iter().filter_map(|r| r.path.clone()).collect();
+    paths.push(paths[0].clone());
+    paths.push("~/no/such/row".to_string());
+    app.repos.push(app.repos[0].clone());
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    start_fetch_batch(&mut app, &tx, paths, None);
+    assert!(!app.fetch.in_sweep(), "the batch took the sweep lock");
+    drop(tx);
+    let mut landed = 0;
+    for event in drain(rx).await {
+        match event {
+            AppEvent::RepoUpdated {
+                path,
+                status,
+                fetch,
+                claim,
+            } => {
+                assert_eq!(fetch, git::FetchOutcome::Succeeded, "{path}");
+                land_repo_update(&mut app, &path, *status, fetch, claim);
+                landed += 1;
+            }
+            AppEvent::SweepDone { .. } => panic!("the batch reported a finished sweep"),
+            _ => {}
+        }
+    }
+    assert_eq!(landed, 9);
+    assert!(app.fetch.claims().is_empty(), "a claim was left behind");
+    let (fetches, most) = most_at_once(&log);
+    assert_eq!(fetches, 9);
+    assert!(
+        most > 1 && most <= FETCH_CONCURRENCY,
+        "{most} fetches at once"
+    );
+    std::fs::remove_dir_all(&scratch).ok();
+}
+
+/// FZ-130 (#187): what can overlap a launch's batch fetches nothing a second
+/// time. The watch sweep, `F`, a moved remote, another batch and `f` all find
+/// the path claimed and only rebuild the row. The one fetch fails: whatever
+/// order the results land in, the row says so, the `f` that waited is
+/// answered, and no claim is left.
+#[tokio::test]
+async fn nothing_fetches_a_path_the_batch_is_fetching() {
+    let scratch = wt_scratch("batch_overlap");
+    let (mut app, log) = counted_fleet(&scratch, 1);
+    std::fs::remove_dir_all(scratch.join("up")).unwrap();
+    app.dataset = vec![gh("repo-0", "2026-10-20T10:00:00Z")];
+    let path = app.repos[0].path.clone().unwrap();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    start_fetch_batch(&mut app, &tx, [path.clone()], None);
+
+    start_sweep(&mut app, &tx, true, None, false);
+    app.fetch.sweep_landed();
+    start_sweep(&mut app, &tx, true, None, true);
+    let attempt = app
+        .github
+        .claim_attempt(std::time::Instant::now(), false)
+        .unwrap();
+    let moved = github::GithubFetch {
+        repos: vec![gh("repo-0", "2026-10-20T11:00:00Z")],
+        calendar: None,
+        has_pr_counts: true,
+        origin: github::Origin::Network,
+        meta: Default::default(),
+    };
+    crate::poll::apply_github_poll(&mut app, attempt, Ok(Box::new(moved)), &tx, &None);
+    start_fetch_batch(&mut app, &tx, [path.clone()], None);
+    start_single_sweep(&mut app, &tx, 0, true, false, None);
+    app.fetch.expect_manual([path.clone()]);
+
+    drop(tx);
+    let (mut fetched, mut rebuilt) = (0, 0);
+    for event in drain(rx).await {
+        if let AppEvent::RepoUpdated {
+            path,
+            status,
+            fetch,
+            claim,
+        } = event
+        {
+            match fetch {
+                git::FetchOutcome::NotAttempted => rebuilt += 1,
+                _ => fetched += 1,
+            }
+            land_repo_update(&mut app, &path, *status, fetch, claim);
+        }
+    }
+    assert_eq!((fetched, rebuilt), (1, 5));
+    assert_eq!(most_at_once(&log).0, 1, "fetched more than once");
+    assert!(app.fetch.claims().is_empty(), "a claim was left behind");
+    assert!(
+        app.repos[0].fetch.failure().is_some(),
+        "the failure is lost"
+    );
+    let said = app.status_message.as_ref().map(|m| m.text.clone());
+    assert!(
+        said.as_deref().is_some_and(|s| s.contains("repo-0")),
+        "{said:?}"
+    );
+    std::fs::remove_dir_all(&scratch).ok();
 }

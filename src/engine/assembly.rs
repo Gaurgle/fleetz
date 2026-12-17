@@ -23,15 +23,22 @@ pub(crate) fn probe_concurrency() -> usize {
 /// Network fetches are remote-bound, not CPU-bound: keep it polite.
 pub(crate) const FETCH_CONCURRENCY: usize = 4;
 
-/// What an assembly says besides its rows: the header, and the ambiguity
-/// status line that `LoadResult::ambiguity` carries to the app.
+/// What an assembly says besides its rows: the header, the ambiguity status
+/// line that `LoadResult::ambiguity` carries to the app, and the rows whose
+/// remote was due a fetch.
 pub(crate) struct ViewNotes {
     pub(crate) header: String,
     pub(crate) ambiguity: Option<String>,
+    /// The display paths `stale_remotes` named, read before any fetch this
+    /// assembly ran and whether or not it ran one, so a front end that draws
+    /// first can fetch them after (FZ-130). Holds are not applied here: they
+    /// are `FetchState::plan`'s.
+    pub(crate) stale: Vec<String>,
 }
 
-/// Which of `targets` are worth spending a `git fetch` on before the first
-/// paint.
+/// Which of `targets` are worth spending a `git fetch` on at load. Launch
+/// draws first and fetches them after (FZ-130); `R` fetches them before it
+/// builds its rows.
 ///
 /// Startup used to fetch every repo past the cutoff and await all of them
 /// before statting anything -- around 0.8s of network per repo at
@@ -403,8 +410,11 @@ pub(crate) async fn assemble_view_held(
 
     // How each fetch run here ended, by path, for the rows built below.
     let mut load_fetches: HashMap<PathBuf, git::FetchOutcome> = HashMap::new();
+    // Named before the fetches below, which move the baseline it reads.
+    let stale = stale_remotes(&targets, &active);
+    let stale_paths: Vec<String> = stale.iter().map(|path| tilde_display(path)).collect();
     if git_fetch {
-        let stale = stale_remotes(&targets, &active)
+        let stale = stale
             .into_iter()
             .filter(|path| !size_held.contains(&tilde_display(path)));
         let cap = config.fetch_cap_bytes();
@@ -574,6 +584,7 @@ pub(crate) async fn assemble_view_held(
     let notes = ViewNotes {
         header: full_header,
         ambiguity,
+        stale: stale_paths,
     };
     Ok((repos, notes))
 }

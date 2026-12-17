@@ -38,6 +38,8 @@ impl From<String> for LoadError {
 /// Load all repo data: GitHub API + local discovery + git status.
 /// Returns the assembled view plus the unfiltered dataset so the TUI can
 /// re-filter it live (time-window overlay) without re-fetching.
+/// `git_fetch` runs the stale remotes' fetches before the rows are built (`R`);
+/// without it they are only named, in `ViewNotes::stale` (launch, FZ-130).
 /// `size_held` are the display paths the fetch cap holds, which its fetches
 /// skip (FZ-35b).
 #[allow(clippy::too_many_arguments)] // one call spine; a params struct would only rename the problem
@@ -48,6 +50,7 @@ pub(crate) async fn load_repos(
     mode: &Mode,
     window: Option<time::TimeWindow>,
     bypass_cache: bool,
+    git_fetch: bool,
     fetch_claims: &FetchClaims,
     size_held: &HashSet<String>,
 ) -> Result<
@@ -95,6 +98,8 @@ pub(crate) async fn load_repos(
         let notes = ViewNotes {
             header,
             ambiguity: None,
+            // Dirty mode never fetches.
+            stale: Vec::new(),
         };
         return Ok((repos, notes, Vec::new(), None, DatasetSource::Local, None));
     }
@@ -149,7 +154,7 @@ pub(crate) async fn load_repos(
         args,
         config,
         repo_dir,
-        true,
+        git_fetch,
         None,
         fetch_claims,
         size_held,

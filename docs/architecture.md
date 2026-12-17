@@ -47,8 +47,9 @@ flowchart LR
   LOOP -->|starts| sources
 ```
 
-External systems: `git` as a subprocess (`git.rs`, one `Command::new("git")`
-helper), GitHub over HTTPS with `reqwest` (GraphQL in `github.rs`, REST
+External systems: `git` as a subprocess (`git.rs`, one helper, which starts
+`git_program()`: plain `git`, or on macOS the git `xcrun` names, asked once per
+process), GitHub over HTTPS with `reqwest` (GraphQL in `github.rs`, REST
 Actions and the default branch tip's commit statuses, check runs and
 status history in `ci.rs`) using the token from `gh auth token`, and the disk:
 the API cache (`cache.rs`), the config and settings file (`config.rs`),
@@ -84,10 +85,10 @@ rows are in size order, a directory row by the sum of its files.
 | `discovery.rs` | 611 | Finding clones under roots and `$HOME`, clone matching (`Wanted`, `CheckoutRank`) | fs |
 | `cache.rs` | 525 | The keyed on-disk API cache | fs |
 | `graph.rs` | 471 | Commit graph lanes and glyphs | none |
-| `sweep.rs` | 465 | The local sweep: targets, the size-held set and the clock handed to `FetchState::plan`, spawning it, landing a repo's result, the activity order | none |
+| `sweep.rs` | 465 | The local sweep: targets, the size-held set and the clock handed to `FetchState::plan`, spawning it, the one fetch batch a launch or a poll starts, landing a repo's result, the activity order | none |
 | `notes.rs` | 443 | Walking a repo for notes and markdown, the capped body read | fs |
 | `contributions.rs` | 431 | The 53 by 7 contribution grid | none |
-| `load.rs` | 366 | Spawning the load, the window apply and the memory rebuild; applying a `LoadResult` | none |
+| `load.rs` | 366 | Spawning the load, the window apply and the memory rebuild; applying a `LoadResult` and starting the fetches a launch left | none |
 | `config.rs` | 349 | Config file, defaults, settings writes; the values its keys select (`View` and `initial_view`, `Icons`, the pane defaults) | fs |
 | `handoff.rs` | 347 | Editor, opener, `gh` and lazygit handoffs: suspending and reclaiming the terminal | proc, fs, term |
 | `digest.rs` | 333 | The slot digest model | none |
@@ -244,6 +245,12 @@ screen; open the channel; start the input thread and the tick task; remove
 abandoned cache temp files; `spawn_load` the initial load; run the event
 loop; restore the terminal; save pane sizes if `persist_pane_sizes` is set.
 
+The initial load fetches no remote (FZ-130): its rows are the clones as they
+are on disk, and it names the stale remotes in `LoadResult::stale`. When it
+lands, `land_load` applies it and then fetches those in one batch, which
+`sweep::start_fetch_batch` plans and spawns like any automatic sweep. `R`
+fetches its stale remotes before it builds its rows.
+
 **Events.** Every background result reaches state through one channel and
 one loop (`run_event_loop`), so state changes happen on one task in a
 defined order. Sent by functions in `event.rs`, `load.rs`, `sweep.rs` and
@@ -255,7 +262,7 @@ defined order. Sent by functions in `event.rs`, `load.rs`, `sweep.rs` and
 | `Tick` | `event::spawn_tick_task` | the loop: `App::on_tick`, status expiry, the watch sweep when due, and the GitHub poll when `GithubSync::poll_due` says so over `App::poll_context` |
 | `YankFrame` | `event::next_event` (the loop's own wait) | the loop |
 | `LoadingFrame` | `event::spawn_loading_task` | `on_loading_frame` |
-| `Loaded` | `load::spawn_load`, `spawn_window_apply`, `spawn_memory_rebuild` | `apply_load_result` |
+| `Loaded` | `load::spawn_load`, `spawn_window_apply`, `spawn_memory_rebuild` | `land_load`: `apply_load_result_saving_to`, then a launch's fetch batch and the rebuild of rows fetched during the load |
 | `Progress` | `engine::assemble_view_held`, through `engine::Sink` | the loop |
 | `RepoUpdated` | `sweep::spawn_sweep` | `apply_repo_updated` |
 | `FetchProgress` | `engine::fetch_under_claim_capped`, through `engine::Sink` | `App::apply_fetch_progress` |
@@ -280,8 +287,13 @@ and `apply_ci_detail` in `app/ci.rs`, the four note handlers and
 **Stale answers.** A task's answer can land after a newer one. The guards:
 the poll's `attempt` id (`GithubFreshness::begin_attempt`), fetch claim
 tokens (`FetchClaims`), and per-view generations and cursors for notes,
-worktrees, changes and ci. Contracts: `docs/freshness-contract.md`,
-`docs/fetch-outcome-contract.md`.
+worktrees, changes and ci. Loads have no such guard: the last to land wins.
+The stale remotes travel inside the `LoadResult` whose rows they were judged
+beside, and the claims stop a second fetch while one runs. A load can land
+probes older than a fetch that landed while it ran, so each carries the time it
+started: a row whose fetch landed since, as the replaced row records it, is
+rebuilt once without a fetch (`load::land_load`, `sweep::start_rebuild_batch`).
+Contracts: `docs/freshness-contract.md`, `docs/fetch-outcome-contract.md`.
 
 ## 5. State and who changes it
 
@@ -298,7 +310,7 @@ the settings copies. Grouped by concern (the plain fields by name):
 |---|---|---|
 | Fleet data | `repos`, `dataset`, `github_meta`, `not_in_last_poll`, `window`, `dirty_mode`, `load_error`, `loading`, `apply_progress`, `account_rebuild_due`, `last_refreshed`, `group_names`, `active_group` (plain) | load, sweep and poll handlers in `load.rs`, `sweep.rs` and `poll.rs` |
 | GitHub sync | `github` (`engine::GithubSync`, FZ-113): freshness, budget, backoff, jitter, interval and cost, in-flight lock, push flag, all private | its verbs only, called from `poll.rs`, `load.rs`, `event.rs`, `sweep.rs` and `input.rs`; `ui` reads its queries |
-| Local fetch | `fetch` (`engine::FetchState`, FZ-116): sweep lock, refresh flags, timeout holds, cap, fetch claims, keypress tally, all private | its verbs only, called from `sweep.rs`, `poll.rs`, `load.rs`, `event.rs`, `input.rs` and `main.rs`; `plan` takes the size-held set and the watch interval (`refresh_interval` stays a plain `App` field, a settings copy); `ui` reads `refresh_phase` and `is_refreshing` |
+| Local fetch | `fetch` (`engine::FetchState`, FZ-116): sweep lock, refresh flags, timeout holds, cap, fetch claims, keypress tally, all private | its verbs only, called from `sweep.rs`, `poll.rs`, `load.rs`, `event.rs`, `input.rs` and `main.rs`; `plan` takes the size-held set and the watch interval (`refresh_interval` stays a plain `App` field, a settings copy); `ui` reads `refresh_phase` and `is_refreshing`. A launch's stale remotes and a poll's moved remotes each get one `plan` and one set of permits (`sweep::start_fetch_batch`), so `FETCH_CONCURRENCY` bounds each batch |
 | Navigation and view | `view`, `overlay`, `selected`, `focused_panel`, `history_view`, `detail_selections`, `inspector_scroll`, `graph_cursor`, `repo_list_pct`, `inspector_pct`, `inspector_folded`, `contributions_folded`, `dragging`, `view_overridden`, `expand_remote_branches`, `show_pr_detail`, `brackets_cycling_views` (plain) | input handlers in `input.rs`; `App` methods in `app/panes.rs` (layout, folds, focus) and `app/selection.rs` (cursors, detail scroll, history view) since FZ-124; the overlays and settings rows in `app/overlays.rs` |
 | Search, status and loop | `search_query`, `search_active`, `status_message`, `header`, `should_quit`, `needs_redraw`, `spinner_frame`, `blink_on`, `loading_field`, and the settings copies `watch_mode`, `refresh_interval`, `persist_pane_sizes` (plain) | `App` methods in `app.rs` (search, status, tick), `input.rs` and the loop; the settings overlay writes the copies live |
 | Per-view caches | `ci` (`app::ci::CiView`, FZ-118: `ci.states`, each repo's `CiTip` with it, `ci.budget`, the cursor, the inspector's body, scrolls, job mark and inspected run, all `pub(crate)` per O-E), `notes` (`app::notes::NotesView`, FZ-119: `notes.states`, `notes.generation`, `notes.all_markdown`, the cursor, `notes.body`, `notes.todoz_fallback_said`, `notes.reader_scroll` and `notes.reader_raw`, all `pub(crate)` per O-E), `changes` (`app::changes::ChangesView`, FZ-120: `changes.states`, `changes.generation`, `changes.base`, the cursor and `changes.diff`, all `pub(crate)` per O-E), `worktrees` (`app::worktrees::WorktreesView`, FZ-120: `worktrees.logs`, `worktrees.generation` and the cursor, all `pub(crate)` per O-E), `digest` (`app::digest::DigestView`, FZ-121: `digest.logs`, `digest.window`, `digest.selected`, `digest.list_stop`, `digest.work_hours` and `digest.hover_pending`, all `pub(crate)` per O-E), `contrib` (`app::contrib::ContribStrip`, FZ-122: `contrib.mode`, `contrib.calendar`, `contrib.author`, `contrib.cell`, the day cursor and `contrib.drag`, all `pub(crate)` per O-E; the scroll and visible width stay in `drawn`, the fold flag on `App`) | `App::apply_*` |

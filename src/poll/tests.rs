@@ -6,11 +6,12 @@ use crate::model::RepoLocation;
 use crate::tests::{
     alice_app, answer, answer_at, app_with, app_with_pending_repo, assert_carries_nothing,
     assert_poll_fields, at, budget_app, carrier_row, ci_answer, ci_app, ci_failure_lands, ci_key,
-    ci_landed, ci_runs, cloned, entry, err_with, failure, fetch_failed, fetch_on, fleet_app,
-    fresh_runs, gh, hist_commit, hist_repo, id_assemble, id_entry, id_repo, key, land, land_at,
-    land_fetched, land_primary_limit, launch, local, next_due, next_note_answer, offline_outcome,
-    ok_with, ok_with_pending_r, poll, poll_entries, poll_says_passed, poll_with, reading,
-    reload_lands, row, row_at, secs, stale_answer, test_repo, watching, wt_scratch, wt_sh,
+    ci_landed, ci_runs, cloned, counted_fleet, drain, entry, err_with, failure, fetch_failed,
+    fetch_on, fleet_app, fresh_runs, gh, hist_commit, hist_repo, id_assemble, id_entry, id_repo,
+    key, land, land_at, land_fetched, land_primary_limit, launch, local, most_at_once, next_due,
+    next_note_answer, offline_outcome, ok_with, ok_with_pending_r, poll, poll_entries,
+    poll_says_passed, poll_with, reading, reload_lands, row, row_at, secs, stale_answer, test_repo,
+    watching, wt_scratch, wt_sh,
 };
 use crate::window_state;
 use clap::Parser;
@@ -1660,4 +1661,73 @@ fn the_ci_tick_expires_a_stuck_poll_only_in_the_ci_view() {
         &app.ci.states[&ci_key()].freshness.outcome,
         app::Outcome::Failed(f) if f.kind == github::FailureKind::TimedOut
     ));
+}
+
+/// FZ-130 (#187): the poll's refetches are one batch. Each moved remote is
+/// fetched once, one the outage also failed included, the one that did not
+/// move is left alone, and they stay inside the fetch permits, where a sweep
+/// per remote ran all of them at once. `r` waits for exactly those.
+#[tokio::test]
+async fn the_poll_refetches_each_moved_remote_once_in_one_batch() {
+    let scratch = wt_scratch("poll_batch");
+    let (mut app, log) = counted_fleet(&scratch, 8);
+    let (before, after) = ("2026-10-20T10:00:00Z", "2026-10-20T11:00:00Z");
+    app.dataset = (0..8).map(|i| gh(&format!("repo-{i}"), before)).collect();
+    let now = chrono::Local::now();
+    let down = fetch_failed(git::FetchFailureKind::Unreachable);
+    app.repos[0].fetch.record(&down, now);
+    app.github.attempt_failed(
+        github::Failure::new(github::FailureKind::Offline, "no route"),
+        now,
+    );
+    app.fetch.await_poll(true);
+    let attempt = app
+        .github
+        .claim_attempt(std::time::Instant::now(), false)
+        .unwrap();
+    let repos = (0..8)
+        .map(|i| gh(&format!("repo-{i}"), if i == 7 { before } else { after }))
+        .collect();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    apply_github_poll(
+        &mut app,
+        attempt,
+        Ok(Box::new(github::GithubFetch {
+            repos,
+            calendar: None,
+            has_pr_counts: true,
+            origin: github::Origin::Network,
+            meta: Default::default(),
+        })),
+        &tx,
+        &None,
+    );
+    let mut awaited: Vec<String> = app.fetch.refresh_fetches().iter().cloned().collect();
+    awaited.sort();
+    let moved: Vec<String> = (0..7)
+        .map(|i| scratch.join("repos").join(format!("repo-{i}")))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(awaited, moved, "what `r` waits for");
+    drop(tx);
+    let mut landed: Vec<String> = drain(rx)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            AppEvent::RepoUpdated { path, fetch, .. } => {
+                assert_eq!(fetch, git::FetchOutcome::Succeeded, "{path}");
+                Some(path)
+            }
+            _ => None,
+        })
+        .collect();
+    landed.sort();
+    assert_eq!(landed, moved);
+    let (fetches, most) = most_at_once(&log);
+    assert_eq!(fetches, 7);
+    assert!(
+        most <= crate::engine::FETCH_CONCURRENCY,
+        "{most} fetches at once"
+    );
+    std::fs::remove_dir_all(&scratch).ok();
 }
