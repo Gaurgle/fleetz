@@ -12,7 +12,7 @@ Baton released 2026-12-17 by session `c504a609` (`claude-opus-5-5`, his
 handoff). Its pane does not restart by itself: the hook needs
 `REX_SESSION`, unset there (his todo in claude-config). No worker or
 reviewer running. `v0.7.1` is tagged; FZ-128, FZ-97 and FZ-130 merged
-since, not released.
+since. The `0.7.2` bump (his word 12-17) is the last commit; the tag is his.
 
 The unattended run of 2026-12-17 ended with FZ-130, at his "good place
 to stop soon". `claude.agentMergeUntil` is unset: merges ask him.
