@@ -3,7 +3,7 @@ pub use crate::model::{
     FetchFailure, FetchFailureKind, FetchOutcome, FetchPhase, FetchProgress, WorkKey,
 };
 use chrono::DateTime;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::process::Command;
 
@@ -21,6 +21,82 @@ const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// fails in 10 s (`FETCH_SSH_COMMAND`).
 pub(crate) const FETCH_STALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// macOS's `/usr/bin/git` is not git but Xcode's stub: it looks the real git
+/// up on every start. One start costs 13.2 ms through it and 4.6 ms direct
+/// (medians, M1 Max, FZ-97), and a launch starts about 11 per repo, so a
+/// 70-row launch took 2356 ms with it and 790 ms without.
+const GIT_STUB: &str = "/usr/bin/git";
+
+/// The git to start: what the stub would start, once `xcrun` has said where
+/// that is, and plain `git` otherwise.
+///
+/// `xcrun` is asked once per process, on a thread of its own. No command
+/// waits for it: those that start before its answer use plain `git`, and an
+/// `xcrun` that hangs or fails leaves every command on plain `git`.
+fn git_program() -> &'static Path {
+    static ASK: std::sync::Once = std::sync::Once::new();
+    static REAL_GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    ASK.call_once(|| {
+        let path = std::env::var_os("PATH");
+        if starts_the_stub(std::env::consts::OS, path.as_deref(), is_executable) {
+            // A thread that cannot start leaves plain `git`, like any failure.
+            let _ = std::thread::Builder::new().spawn(|| {
+                if let Some(git) = ask_xcrun() {
+                    let _ = REAL_GIT.set(git);
+                }
+            });
+        }
+    });
+    git_or_plain(REAL_GIT.get().map(PathBuf::as_path), is_executable)
+}
+
+/// Whether plain `git` is the stub: on macOS, with `GIT_STUB` the first git on
+/// `path`. Any other git (Homebrew, Nix, a wrapper) is the user's choice.
+fn starts_the_stub(
+    os: &str,
+    path: Option<&std::ffi::OsStr>,
+    is_executable: impl Fn(&Path) -> bool,
+) -> bool {
+    if os != "macos" {
+        return false;
+    }
+    let first = path.and_then(|path| {
+        std::env::split_paths(path)
+            .map(|dir| dir.join("git"))
+            .find(|git| is_executable(git))
+    });
+    first.as_deref() == Some(Path::new(GIT_STUB))
+}
+
+/// Where `xcrun` says the real git is.
+fn ask_xcrun() -> Option<PathBuf> {
+    let output = std::process::Command::new("/usr/bin/xcrun")
+        .args(["--find", "git"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    xcrun_answer(output.status.success(), &output.stdout)
+}
+
+/// The path in `xcrun --find`'s output, `None` after a failure or for
+/// anything but an absolute path.
+fn xcrun_answer(success: bool, stdout: &[u8]) -> Option<PathBuf> {
+    let path = PathBuf::from(std::str::from_utf8(stdout).ok()?.trim());
+    (success && path.is_absolute()).then_some(path)
+}
+
+/// `real` while it is an executable file, plain `git` otherwise. Checked for
+/// every command: fleetz runs for days, and an Xcode update can remove it.
+fn git_or_plain(real: Option<&Path>, is_executable: impl Fn(&Path) -> bool) -> &Path {
+    real.filter(|git| is_executable(git))
+        .unwrap_or(Path::new("git"))
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
 /// Build a hardened git command: no optional locks (polling must not take
 /// index.lock and fight editors), no terminal prompts (a fetch that wants
 /// credentials fails instead of hanging), C locale (parsers match English
@@ -29,7 +105,7 @@ pub(crate) const FETCH_STALL_LIMIT: std::time::Duration = std::time::Duration::f
 /// needs one fails rather than download it. git before 2.44 (and the
 /// security releases that carried it back) ignores the variable.
 fn git_cmd(repo_path: &Path, args: &[&str]) -> Command {
-    let mut c = Command::new("git");
+    let mut c = Command::new(git_program());
     c.arg("--no-optional-locks")
         .args(["-c", "color.ui=false"])
         .args(["-C", &repo_path.to_string_lossy()])

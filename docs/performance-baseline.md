@@ -7,6 +7,8 @@ to take it. Every number below was measured on a release build of one commit,
 on synthetic fixtures, with the commands in the appendix; anything inferred
 rather than measured says so. The one exception is the 2026-10-27 print-mode
 section, measured on the owner's real fleet on an Apple M2 with 8 GB.
+The current code was compared with this baseline on
+[2026-12-17](#launch-speed-against-the-baseline-2026-12-17).
 
 ## Summary
 
@@ -993,6 +995,259 @@ while True:
 - The profile runs used wrappers that add a process start per git call;
   their per-process times are for ranking, not for adding up.
 
+## Launch speed against the baseline, 2026-12-17
+
+Ticket FZ-97 (issue #154): the owner reported slow launches on 2026-11-06.
+Commit `28ebba7` (this document's baseline) and `283e317` (0.7.1 plus
+FZ-128) ran in one session, on regenerated fixtures, with interleaved runs.
+The [fix](#fix-skip-the-git-stub) that came out of it is measured below.
+
+### Finding
+
+- **An ordinary warm launch has not regressed in the code.** Both binaries
+  start the same git processes (126 small, 707 large) and their medians
+  differ by 10 ms small and 31 ms large.
+- **The same baseline binary now takes twice as long as on 2026-10-01**
+  (257 to 509 ms small, 1148 to 2346 ms large). The environment changed, not
+  fleetz: a git start through `/usr/bin/git` went from 8.4 to 13.2 ms.
+  Skipping that stub takes the large launch from 2356 to 790 ms.
+- **A launch with a fetch due has regressed**, because `assemble_view_held`
+  awaits every fetch before it builds a row:
+  - FZ-04 (merge `f8a54c0`): `stale_remotes` reads an empty `FETCH_HEAD` as
+    never fetched. Git leaves it empty after a failed fetch and while a fetch
+    runs. A remote that always fails now delays **every** launch, not one.
+    With a remote that fails after 10 s: 507 ms before the merge, 10,620 ms
+    after it.
+  - FZ-126 (merge `41fc9c4`): three more git processes per fetch, and one
+    slow first filtered fetch per large clone.
+- v0.6.2 also waited for a large download with no wall-clock limit (#84).
+  FZ-126 removed that wait for servers that support filters.
+
+On the owner's machine `git` is the stub, and three of 64 clones have had an
+empty `FETCH_HEAD` since 2026-12-04, so the failing-remote case is real there;
+FZ-130 ([#187](https://github.com/Gaurgle/fleetz/issues/187)) carries that fix.
+What he met on 2026-11-06 is not known. FZ-126 is later than his report.
+
+### Conditions
+
+| Item | Value |
+|---|---|
+| Machine | The baseline's: MacBookPro18,2, M1 Max, 10 cores, 64 GB. The 2026-10-27 section used another one (M2) |
+| OS, git | macOS 26.7.3 (was 14.2.1); git 2.54.0 (was 2.39.3), through the `/usr/bin/git` stub, which now resolves to Xcode.app and not to the CommandLineTools |
+| Builds | Both `cargo build --release` with rustc 1.100.0: `28ebba7` 7.2 MB (sha256 `631e9d01...`), `283e317` 20 MB (`2ba816d3...`) |
+| Load | Not quiet. System indexing used 1 to 2 cores and the owner's fleetz fetched throughout. The 1-minute load of each batch is in the tables; case A ran at 4.8 to 8.8 |
+| Order | Interleaved run by run, warm-ups discarded. The order alternates every round, except in case A small and the first rounds of case A large |
+| Measured on | 2026-12-17, 17:40 to 19:15 CET; the fix 19:27 to 19:48 |
+
+**Warm means warm.** A local proxy logged each connection attempt
+(`warmproof` check, small fleet). `28ebba7` drew its 14 rows with no attempt.
+`283e317` drew them at 0.99 s and made its first attempt at 1.04 s, which is
+the first poll. With the cache emptied, both showed the error screen and no
+rows. The `nc-` rows exist only in the payload.
+
+### Result
+
+First useful row, min / median / max in ms. CPU is the median process tree,
+user / sys.
+
+| Case | Fleet | n | Load | `28ebba7` | `283e317` | CPU `28ebba7` | CPU `283e317` |
+|---|---|---|---|---|---|---|---|
+| A, warm, intro off | small | 14 | 4.8-7.2 | 473 / 509 / 573 | 474 / 519 / 546 | 1.03 / 1.77 s | 1.04 / 1.79 s |
+| | large | 16 | 4.8-8.8 | 2081 / 2346 / 2557 | 2153 / 2377 / 2570 | 5.83 / 9.74 s | 5.84 / 9.83 s |
+| B, intro on | small | 10 | 9.7-13.9 | 1132 / 1160 / 1273 | 478 / 525 / 562 | 1.40 / 1.83 s | 1.10 / 1.73 s |
+| | large | 9 | 5.0-13.2 | 2796 / 3050 / 3261 | 2158 / 2364 / 4207 | 6.52 / 9.86 s | 6.13 / 9.81 s |
+| F, remotes stale | small | 10 | 11.1-12.2 | 619 / 668 / 718 | 821 / 880 / 923 | 1.21 / 2.01 s | 1.49 / 2.30 s |
+| | large | 10 | 9.7-14.0 | 2997 / 3137 / 3361 | 3870 / 4053 / 4203 | 6.88 / 11.42 s | 8.52 / 13.18 s |
+| As he launches: intro, watch, remotes stale | small | 8 | 3.5-6.2 | 1365 / 1414 / 1463 | 871 / 900 / 1016 | 1.62 / 2.05 s | 1.64 / 2.32 s |
+| | large | 6 | 4.3-8.1 | 3655 / 3819 / 4190 | 4230 / 4336 / 4500 | 7.56 / 11.29 s | 9.07 / 13.45 s |
+| L, git past the stub | small | 5 | 7.1-7.7 | 164 / 164 / 186 | 172 / 179 / 184 | 0.44 / 0.63 s | 0.44 / 0.59 s |
+| | large | 5 | 7.1-14.3 | 713 / 740 / 833 | 714 / 725 / 826 | 2.44 / 3.25 s | 2.46 / 3.45 s |
+
+With the intro on, the new binary is faster: FZ-13a removed the wave. Case B
+large is a second batch, because the first one matched random characters of
+the loading field as a row (see the `vt.py` change below).
+
+Cases the old fixtures do not have, on the small fleet:
+
+| Case | n | Load | `28ebba7` | `283e317` |
+|---|---|---|---|---|
+| One remote fails after 10 s, and has failed before | 5 | 2.6-7.5 | 480 / 516 / 545 | 10,606 / 10,618 / 10,927 |
+| All 10 `FETCH_HEAD`s empty, each fetch takes 1 s or more | 5 | 10.8-12.7 | 477 / 495 / 518 | 3964 / 4022 / 4061 |
+| 60 MB due from one remote at about 1.5 MB/s | 3 | 6.8-12.0 | 30,547 / 30,565 / 30,566 | 667 / 683 / 729 |
+| First fetch of a clone with 600 MB of history | 1 | 7.1-10.0 | 513 | 30,602 |
+| 7 linked worktrees, as the owner's clones hold | 10 | 4.7-5.8 | 525 / 555 / 595 | 564 / 624 / 700 |
+| `gh auth token` takes 50 ms | 10 | 4.5-5.5 | 481 / 518 / 603 | 586 / 625 / 650 |
+| One repo whose 200-commit stat log takes 2.4 s | 5 | 4.2-4.8 | 2432 / 2448 / 2537 | 2468 / 2586 / 2646 |
+
+- The 60 MB case took 47,384 ms on v0.6.2 (n=3), which had no wall-clock
+  limit. `28ebba7` gave up at 30 s.
+- The 600 MB case happens once per clone. Git copies the history into a new
+  pack and prints nothing, so `FETCH_STALL_LIMIT` cuts it at 30 s; by hand the
+  fetch took 52 s. The next launches took 583 and 483 ms.
+- The last row shows no regression. Every row waits for the slowest repo, in
+  both versions.
+
+### Bisect
+
+| Step | Before | After |
+|---|---|---|
+| Remote that always fails (n=5) | `d564fc7`: 467 / 507 / 563 ms | `f8a54c0`, FZ-04: 10,559 / 10,620 / 10,689 ms |
+| git processes per fetch | `28ebba7`: 1 | v0.6.0: 2 (`core.sshCommand`, `5af75ea`, #70); `283e317`: 5 (`remote -v`, `symbolic-ref`, `branch.<x>.remote`, FZ-126) |
+| Case F large, 60 fetches, load 5.5 to 18.6 (n=5 or 6) | `28ebba7`: median 3017 ms; `0bfebf8`: 3418 ms, CPU 7.44 / 11.72 s | v0.6.0: 3554 ms; `41fc9c4`, FZ-126: 4618 ms, CPU 8.76 / 13.20 s |
+
+Two merges add a little to every launch, by count and code, with no build on
+either side timed: the state of linked worktrees (#72, 139 to 153 processes
+with 7 worktrees) and one `gh` lookup before the cache read (FZ-09c).
+
+Ruled out: cache misses (above), discovery (same processes), the `$HOME` walk
+(7,938 directories against 7,955), and first paint (9 ms in both).
+
+### Fix: skip the git stub
+
+`/usr/bin/git` on macOS is a stub that looks the real git up on every start.
+Sequential `rev-parse HEAD` (n=30) takes 13.14 / 13.22 / 14.25 ms through it
+and 4.51 / 4.58 / 4.73 ms with Xcode's git called directly. `git.rs::git_program`
+now asks `xcrun --find git` once, on its own thread, and starts that git. Until
+the answer, after a failure, when the answer is gone from disk, with another
+git first on `PATH`, and on Linux, it starts plain `git` as before.
+
+First useful row, min / median / max in ms, n=10, interleaved. Base is
+`283e317`; CPU is the median process tree, user / sys.
+
+| Case | Fleet | Load | Base | With the fix | CPU base | CPU with the fix |
+|---|---|---|---|---|---|---|
+| A | small | 4.8-6.3 | 480 / 545 / 1101 | 196 / 222 / 441 | 1.06 / 1.71 s | 0.50 / 0.63 s |
+| | large | 5.2-6.5 | 2197 / 2356 / 2477 | 746 / 790 / 926 | 5.86 / 9.96 s | 2.53 / 3.43 s |
+| F | small | 16.7-18.4 | 861 / 893 / 1800 | 340 / 356 / 400 | 1.51 / 2.33 s | 0.69 / 0.88 s |
+| | large | 5.5-6.5 | 3920 / 4263 / 4474 | 1562 / 1595 / 1732 | 8.54 / 13.27 s | 3.79 / 4.94 s |
+
+- The git processes are the same: 126 small, 707 large. All went through the
+  stub before. With the fix the first 10 do, which start before `xcrun`
+  answers. Counted with git's own trace2, set in the fixture's `~/.gitconfig`
+  with `envVars = SDKROOT`, which only the stub sets.
+- The stub also sets `CPATH`, `LIBRARY_PATH`, `MANPATH` and `SDKROOT` for git's
+  children. `git-remote-https`, `git-credential-osxkeychain` and `ssh` do not
+  name them, and git names only `MANPATH`. Exec path, config and the commands
+  a fetch runs are identical.
+
+### Limitations
+
+- What on the machine made git starts slower was not split out: OS, git and
+  the selected developer directory changed together.
+- Every wall-clock figure was taken under load, so compare within a row only.
+- Failing, slow and empty-`FETCH_HEAD` remotes are simulated.
+
+### Rerunning this section
+
+Follow [Rerunning](#rerunning) with these changes:
+
+1. Build both commits from `git archive` copies and save them as
+   `$S/bin/fleetz-<commit>`.
+2. Apply the diff below to `run.py` and `vt.py`. It writes the payload under
+   the keyed cache name too, answers the quit prompt with `y`, records load
+   and visible rows, and needs three digits after `fx-` or `lo-`.
+3. Use `batch.py` for interleaved runs and `extend.py` for the new fixtures
+   (both in the appendix).
+4. Give each binary its own fleet for case F. A filtered fetch turns the
+   clones into partial clones.
+5. With watch on and the intro on, pass `--timeout 5` (small) or `8` (large):
+   the screen never goes quiet.
+
+```sh
+O=28ebba7; N=283e317; export MAXLOAD=8
+python3 batch.py A 10 $O=large $N=large
+python3 batch.py B 10 $O=large $N=large -- --intro on
+PRE='touch -t 202601010000 $R/home/repos/fx-*/.git/FETCH_HEAD' \
+  python3 batch.py F 10 $O=large-f-$O $N=large-f-$N
+python3 mkfleet.py small-fail 10 2 2 && python3 extend.py small-fail fail
+PRE=': > $R/home/repos/fx-000/.git/FETCH_HEAD' \
+  python3 batch.py Xfail 5 $O=small-fail $N=small-fail
+python3 summarize.py logs/Xfail.jsonl first_row load1
+```
+
+For the empty `FETCH_HEAD` case, set `remote.origin.uploadpack` to
+`sleep 1; git-upload-pack` in every `fx-` clone, use one fleet per binary, and
+empty every `FETCH_HEAD` in `PRE`. For `big` and `local`, restore `fx-000`
+from a copy before each run.
+
+```diff
+--- a/run.py
++++ b/run.py
+@@ -49,2 +49,13 @@
+ 
++
++def fnv1a_64(data):
++    h = 0xCBF29CE484222325
++    for b in data:
++        h = ((h ^ b) * 0x100000001B3) & (2**64 - 1)
++    return h
++
++
++# github::token_fingerprint of the shim's dummy token, cache::keyed_name at v2.
++KEYED = "github-v2-github.com-%016x-50.json" % fnv1a_64(b"fleetz-account-v1:fz01-dummy-token")
++
+ # --- isolated state ---------------------------------------------------------
+@@ -58,3 +69,4 @@
+ if a.cache == "warm":
+-    shutil.copy(os.path.join(ROOT, "github-50.json"), os.path.join(CACHE, "github-50.json"))
++    for cache_name in ("github-50.json", KEYED):
++        shutil.copy(os.path.join(ROOT, "github-50.json"), os.path.join(CACHE, cache_name))
+ 
+@@ -82,2 +94,3 @@
+ before_children = resource.getrusage(resource.RUSAGE_CHILDREN)
++t0_epoch = time.time()
+ t0 = time.perf_counter()
+@@ -182,3 +195,4 @@
+ res = {"label": a.label, "cols": a.cols, "rows": a.rows, "cache": a.cache, "net": a.net,
+-       "intro": a.intro, "watch": a.watch, "scenario": a.scenario}
++       "intro": a.intro, "watch": a.watch, "scenario": a.scenario,
++       "bin": os.path.basename(a.bin), "load1": round(os.getloadavg()[0], 2), "at": time.strftime("%H:%M:%S")}
+ 
+@@ -195,2 +209,3 @@
+     quiet_for(0.6, a.timeout)
++res["t0_epoch"] = t0_epoch
+ res["bytes_at_settle"] = len(buf)
+@@ -249,4 +264,11 @@
+ status = None
++confirmed = False
+ while time.perf_counter() < deadline:
+     pump(0.05)
++    if not confirmed and not eof and now() - res["t_quit_sent"] > 0.15:
++        confirmed = True
++        try:
++            os.write(fd, b"y")
++        except OSError:
++            pass
+     wpid, st, ru = os.wait4(pid, os.WNOHANG)
+@@ -280,2 +302,10 @@
+ res["bytes_to_settled"] = sum(l for _, l in idx[:n_settle])
++import re
++screen = vt.screen_at(raw, idx, a.cols, a.rows, n_settle)
++for kind in ("fx", "lo", "nc"):
++    res["rows_" + kind] = len(set(re.findall(kind + r"-\d{3}", screen)))
++res["header"] = screen.split("\n")[0].strip()
++if a.raw:
++    with open(a.raw + ".txt", "w") as f:
++        f.write(screen)
+ if a.raw:
+--- a/vt.py
++++ b/vt.py
+@@ -3,2 +3,3 @@
+ each chunk fleetz wrote."""
++import re
+ import unicodedata
+@@ -84,3 +85,3 @@
+ 
+-def timeline(raw, idx, cols, rows, row_markers=("fx-", "lo-", "not cloned")):
++def timeline(raw, idx, cols, rows, row=re.compile(r"(fx|lo)-\d{3}|not cloned")):
+     """Milestones from a recorded run: seconds since spawn of the chunk after
+@@ -100,3 +101,3 @@
+         if "first_row" not in out and any(
+-                m in scr.line(r) for r in range(1, rows - 2) for m in row_markers):
++                row.search(scr.line(r)) for r in range(1, rows - 2)):
+             out["first_row"] = t
+```
+
 ## Appendix: scripts
 
 ### mkfleet.py
@@ -1750,4 +2005,126 @@ def walk(d, depth, maxd=4):
             walk(e.path, depth + 1, maxd)
 t = time.perf_counter(); walk(sys.argv[1], 0); el = time.perf_counter() - t
 print(f"dirs={stats['dirs']} repos={stats['repos']} seconds={el:.3f}")
+```
+
+### batch.py (FZ-97)
+
+```python
+#!/usr/bin/env python3
+"""batch.py LABEL N BIN=ROOT [BIN=ROOT ...] [-- run.py options]
+
+N interleaved rounds, the order of the binaries reversed every other round, after one discarded
+warm-up each. Before every round: wait until the 1-minute load is under
+$MAXLOAD (default 5), at most $BUDGET seconds in total, then give up.
+$PRE runs before each launch with $R set to the fleet's root.
+"""
+import json, os, subprocess, sys, time
+S = os.path.dirname(os.path.abspath(__file__))
+argv, opts = sys.argv[1:], []
+if "--" in argv:
+    k = argv.index("--"); argv, opts = argv[:k], argv[k + 1:]
+label, n, pairs = argv[0], int(argv[1]), [p.split("=") for p in argv[2:]]
+maxload, budget = float(os.environ.get("MAXLOAD", 5)), float(os.environ.get("BUDGET", 540))
+shim = os.environ.get("SHIM", "shim-offline")
+waited = 0.0
+for i in range(n + 1):
+    while os.getloadavg()[0] >= maxload:
+        if waited >= budget:
+            print(f"{label}: gave up at round {i}, load {os.getloadavg()[0]:.1f}"); sys.exit(1)
+        time.sleep(5); waited += 5
+    for b, root in (pairs if i % 2 else pairs[::-1]):
+        if os.environ.get("PRE"):
+            subprocess.run(["/bin/sh", "-c", os.environ["PRE"]], env=dict(os.environ, R=root), cwd=S, check=True)
+        out = "logs/warmup.jsonl" if i == 0 else f"logs/{label}.jsonl"
+        subprocess.run([sys.executable, "run.py", "--root", root, "--bin", f"{S}/bin/fleetz-{b}", "--shim", shim,
+                        "--label", f"{label} {root} {b}", "--out", out, *opts],
+                       cwd=S, check=True, stdout=subprocess.DEVNULL)
+print(f"{label}: {n} rounds, waited {waited:.0f} s, load now {os.getloadavg()[0]:.1f}")
+```
+
+### extend.py (FZ-97)
+
+```python
+#!/usr/bin/env python3
+"""extend.py ROOT KIND: add to a fresh mkfleet.py fleet one thing its repos lack.
+
+wt    linked worktrees, as the owner's clones have them: 2 on fx-000, 1 on fx-001..005
+slow  fx-000 gets 200 commits that each rewrite a 2 MB text file (a costly `log --numstat`)
+fail  fx-000's remote takes 10 s to fail, like an unreachable ssh host under ConnectTimeout=10
+big   fx-000 is behind by 150 commits of 0.4 MB each (60 MB), sent at about 1.5 MB/s
+local fx-000 holds 600 MB of packed history and is behind by one small commit
+"""
+import os, random, subprocess, sys
+import datetime as dt
+ROOT, KIND = os.path.abspath(sys.argv[1]), sys.argv[2]
+HOME = os.path.join(ROOT, "home")
+REPO = os.path.join(HOME, "repos", "fx-000")
+BARE = os.path.join(ROOT, "remotes", "fx-000.git")
+ENV = dict(os.environ, HOME=HOME, GIT_CONFIG_NOSYSTEM="1",
+           GIT_CONFIG_GLOBAL=os.path.join(ROOT, "gitconfig-empty"),
+           GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
+           GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid")
+
+
+def git(*args, cwd=None, stdin=None):
+    subprocess.run(["git", *args], cwd=cwd, env=ENV, input=stdin, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def out(*args, cwd):
+    return subprocess.run(["git", *args], cwd=cwd, env=ENV, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def fast_commits(contents, path):
+    """One commit per entry of `contents` on the bare remote's main."""
+    now = int(dt.datetime.now(dt.timezone.utc).timestamp())
+    parent, stream = out("rev-parse", "main", cwd=BARE), []
+    n = len(contents)
+    for i, body in enumerate(contents):
+        stream.append(f"commit refs/heads/main\ncommitter Fixture <fixture@example.invalid> {now - (n - i) * 60 - 3600} +0000\n".encode())
+        stream.append(b"data 8\nrewrite\n\n")
+        if i == 0:
+            stream.append(f"from {parent}\n".encode())
+        stream.append(f"M 100644 inline {path.format(i=i)}\ndata {len(body)}\n".encode() + body + b"\n")
+    git("fast-import", "--quiet", cwd=BARE, stdin=b"".join(stream))
+
+
+rng = random.Random(97)
+if KIND == "wt":
+    for i, k in [(0, 2)] + [(i, 1) for i in range(1, 6)]:
+        repo = os.path.join(HOME, "repos", f"fx-{i:03d}")
+        for j in range(k):
+            git("worktree", "add", "-q", "-b", f"wt-{j}", os.path.join(repo, ".claude", "worktrees", f"wt-{j}"), cwd=repo)
+elif KIND == "slow":
+    lines = [f"line {i} {rng.random()}\n" for i in range(70000)]
+    bodies = []
+    for _ in range(200):
+        for k in rng.sample(range(len(lines)), 20000):
+            lines[k] = f"line {k} {rng.random()}\n"
+        bodies.append("".join(lines).encode())
+    fast_commits(bodies, "data.txt")
+    git("pull", "-q", "--ff-only", cwd=REPO)
+elif KIND == "fail":
+    git("config", "remote.origin.uploadpack", "sleep 10; false", cwd=REPO)
+elif KIND == "big":
+    fast_commits([rng.randbytes(400_000) for _ in range(150)], "big{i}.bin")
+    throttle = os.path.join(ROOT, "slow-upload-pack")
+    with open(throttle, "w") as f:
+        f.write("#!/bin/sh\ngit-upload-pack \"$@\" | /usr/bin/python3 -c '\nimport os, time\n"
+                "while True:\n    b = os.read(0, 65536)\n    if not b: break\n"
+                "    v = memoryview(b)\n    while v: v = v[os.write(1, v):]\n"
+                "    time.sleep(len(b) / 1.5e6)\n'\n")
+    os.chmod(throttle, 0o755)
+    git("config", "uploadpack.allowFilter", "true", cwd=BARE)
+    git("config", "remote.origin.uploadpack", throttle, cwd=REPO)
+elif KIND == "local":
+    for i in range(12):
+        fast_commits([rng.randbytes(50_000_000)], f"blob{i}.bin")
+    git("fetch", "-q", cwd=REPO)
+    git("config", "uploadpack.allowFilter", "true", cwd=BARE)
+    fast_commits([b"one more\n"], "small.txt")
+if KIND in ("fail", "big", "local"):
+    # only fx-000 is due for a fetch at launch
+    os.utime(os.path.join(REPO, ".git", "FETCH_HEAD"), (1767225600, 1767225600))
+print(ROOT, KIND, "ok")
 ```
