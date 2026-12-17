@@ -12,7 +12,14 @@ Baton held by session `c504a609` since 2026-12-17 17:17 CET
 same session), on his "get going" and "you do the tickets that makes
 sense". The previous lead `4ebb943a` released it 2026-12-10 13:55.
 `v0.7.1` is tagged; `main` was `22440aa`, CI green, at takeover.
-He is away from the terminal; merges still ask him (no timed opt-in).
+
+**Unattended run**, his word 2026-12-17, "you can do the autonomous
+mode". Scope, in order: FZ-128, FZ-97, then FZ-92 (#149) and FZ-90
+(#147) built to Ready to integrate for his look, not merged. Cap: those
+four tickets, or 2026-12-18 05:00 CET. Stop: a safe-merge condition
+fails or is unclear, a blocker survives two fix cycles, `main` CI red,
+usage limit near. Merge opt-in `claude.agentMergeUntil` is set to the
+cap on his yes to the guard; unset it when the run ends.
 
 ## Standing authority
 
