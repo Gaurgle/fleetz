@@ -7,13 +7,12 @@ owner's dated words and the practical notes. Also read `release-plan.md`.
 
 ## Current lead
 
-Baton released 2026-12-10 13:55 CET by session `4ebb943a`
-(`claude-fable-5-1`, at-a, took over 11:20 on his "continue"):
-retired by automatic handoff at 75% context. No worker, reviewer or
-background command running; `main` CI green.
-`main` at `6e86267` (the FZ-127 merge) after FZ-126 `41fc9c4` and
-FZ-129 `10b4065` today. The `0.7.1` bump (his word 12-10 14:05) is
-the last commit; he tags `v0.7.1` on it (`release.yml` publishes).
+Baton held by session `c504a609` since 2026-12-17 17:17 CET
+(`claude-opus-5-5`, his `/model` switch from `claude-fable-5-1` in the
+same session), on his "get going" and "you do the tickets that makes
+sense". The previous lead `4ebb943a` released it 2026-12-10 13:55.
+`v0.7.1` is tagged; `main` was `22440aa`, CI green, at takeover.
+He is away from the terminal; merges still ask him (no timed opt-in).
 
 ## Standing authority
 
@@ -30,12 +29,11 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## In flight
 
-- FZ-126 (#184), FZ-129 (#183) and FZ-127 (#185) Done 12-10 (log,
-  records on the issues). `main` CI 48549387764 green, worktrees
-  swept, no branch left. His parallel word of 13:17 ("you can do
-  more tickets in parallel if it fits") was given to this session;
-  the successor asks before reading it as standing.
-- Wait on his word: the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
+- FZ-128 (#186): In progress, worker running, record on the issue.
+- FZ-97 (#154): next, after FZ-128's checks end. It runs alone: it
+  measures time, and another worker's builds would skew it.
+- Wait on his word: FZ-84 (#141, written before FZ-64's tabs; needs
+  edits to existing title tests), the F1 ruling (#166), FZ-100 (#157), FZ-102 (#159), the build label,
   FZ-114 (#171, not on the board), FZ-125 (#182), the survey seams
   (log, "Survey after the app-split batch"); FZ-83, FZ-95 follow-ups.
 
@@ -46,10 +44,6 @@ FZ-45 look rules (10-27, log) apply; subjects end with `(#n)`.
 
 ## Next step
 
-Successor: nothing is running or owed to CI; ask him before
-dispatching. Candidates he has named: FZ-128 (#186,
-unblocked by FZ-127, text `not downloaded`, his word 12-10 13:15)
-and FZ-97 (#154). Release note: FZ-126 and FZ-127 both landed, so
-the "no release between them" hold is over; the bump class is his
-(a new flag `--commits` and a model field). Owed: the waiting
-tickets explained one by one ("the build label" is untraceable).
+Integrate FZ-128, then dispatch FZ-97 on the new `main`. Owed: the
+waiting tickets explained one by one ("the build label" is
+untraceable).
