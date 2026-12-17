@@ -912,3 +912,63 @@ fn a_read_2_that_never_answered_marks_nothing() {
         [("has", false), ("lacks", false), ("merge", false)]
     );
 }
+
+/// FZ-97: only macOS's stub is skipped, and only when it is the git a plain
+/// `git` would start. Any other git first on `PATH` is the user's choice.
+#[test]
+fn only_the_macos_stub_first_on_path_is_skipped() {
+    // Stands in for the disk, so the answer is the same on every machine.
+    let on_disk = |git: &Path| {
+        ["/usr/bin/git", "/opt/homebrew/bin/git", "/shim/git"]
+            .iter()
+            .any(|known| git == Path::new(known))
+    };
+    let skips = |os: &str, path: &str| starts_the_stub(os, Some(path.as_ref()), on_disk);
+
+    assert!(skips("macos", "/usr/bin:/bin"));
+    assert!(skips("macos", "/usr/local/bin:/usr/bin:/opt/homebrew/bin"));
+    assert!(!skips("macos", "/opt/homebrew/bin:/usr/bin"));
+    assert!(!skips("macos", "/shim:/usr/bin"));
+    assert!(!skips("macos", "/usr/local/bin:/bin"));
+    assert!(!skips("linux", "/usr/bin:/bin"));
+    assert!(!starts_the_stub("macos", None, on_disk));
+}
+
+/// FZ-97: an `xcrun` that fails, says nothing or does not name an absolute
+/// path gives no git, so plain `git` runs.
+#[test]
+fn only_an_absolute_path_from_a_successful_xcrun_counts() {
+    let git = "/Applications/Xcode.app/Contents/Developer/usr/bin/git";
+    let line = format!("{git}\n");
+    assert_eq!(xcrun_answer(true, line.as_bytes()), Some(git.into()));
+    assert_eq!(xcrun_answer(false, line.as_bytes()), None);
+    assert_eq!(xcrun_answer(true, b"\n"), None);
+    assert_eq!(xcrun_answer(true, b"git\n"), None);
+    assert_eq!(xcrun_answer(true, b"/\xff/git\n"), None);
+}
+
+/// FZ-97: fleetz outlives an Xcode update. A git that is gone, or is no
+/// longer an executable file, gives way to plain `git` on the next command.
+#[test]
+fn a_real_git_that_is_gone_gives_way_to_plain_git() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("fleetz_test_real_git_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = dir.join("git");
+    let mode = |bits| std::fs::set_permissions(&git, PermissionsExt::from_mode(bits)).unwrap();
+    let plain = Path::new("git");
+
+    std::fs::write(&git, "").unwrap();
+    mode(0o755);
+    assert_eq!(git_or_plain(Some(&git), is_executable), git);
+    mode(0o644);
+    assert_eq!(git_or_plain(Some(&git), is_executable), plain);
+    std::fs::remove_file(&git).unwrap();
+    assert_eq!(git_or_plain(Some(&git), is_executable), plain);
+    // A directory carries the execute bits too.
+    assert_eq!(git_or_plain(Some(&dir), is_executable), plain);
+    assert_eq!(git_or_plain(None, is_executable), plain);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
