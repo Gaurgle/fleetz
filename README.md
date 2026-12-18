@@ -124,7 +124,9 @@ them all.
 | `v` | Switch between the detail view and the compact grid |
 | `/` | Fuzzy search by name, owner or author; `#dirty`, `#behind`, `#ci`, `#prs` filter |
 | `t` | Change the time window |
-| `g` `G` | Cycle repo groups, show all |
+| `h` `l` | Move between columns in the compact grid |
+| `gg` `G` | First, last entry in the focused pane |
+| `gt` `gT` | Cycle repo groups, show all |
 | `f` `F` | Fetch this repo, fetch all |
 | `b` | Branches: switch, or clean up merged ones |
 | `Enter` `e` `o` | Open in lazygit, `$EDITOR`, a shell |

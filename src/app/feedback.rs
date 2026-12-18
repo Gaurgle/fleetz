@@ -103,6 +103,8 @@ pub(crate) struct RenderFeedback {
     /// resolves against what is on screen. Written by the renderer for the
     /// reason `detail_hits` is.
     pub(crate) list_hits: std::cell::Cell<ListHits>,
+    /// Rows per column in the compact grid's last frame: one `h`/`l` step.
+    pub(crate) compact_rows: std::cell::Cell<usize>,
 }
 
 impl RenderFeedback {
@@ -130,6 +132,7 @@ impl RenderFeedback {
             reader_width: std::cell::Cell::new(0),
             main_area_width: std::cell::Cell::new(0),
             list_hits: std::cell::Cell::new(ListHits::default()),
+            compact_rows: std::cell::Cell::new(0),
         }
     }
 }

@@ -311,7 +311,7 @@ async fn shift_j_on_a_header_drives_the_digest_panes() {
     assert_eq!(app.history_view, app::HistoryView::Ci);
 }
 
-/// Review F7: `g` puts `selected` back on 0, which is the github
+/// Review F7: `gt` puts `selected` back on 0, which is the github
 /// activity section's first repo in the group too; the header the cursor
 /// stood on must not come back with it.
 #[tokio::test]
@@ -323,6 +323,7 @@ async fn a_group_change_does_not_bring_the_header_back() {
     press_key(&mut app, KeyCode::Char('k')).await;
     assert_eq!(app.on_header(), Some(digest::Section::GithubActivity));
     press_key(&mut app, KeyCode::Char('g')).await;
+    press_key(&mut app, KeyCode::Char('t')).await;
     assert_eq!(app.active_group, Some(0));
     assert!(
         app.list_rows()

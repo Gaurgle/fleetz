@@ -61,15 +61,29 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let columns = grid_column_count(app, &visible, content.width as usize);
+    let max_columns = grid_column_count(app, &visible, content.width as usize);
+    let height = (content.height as usize).max(1);
+    let row_count = visible.len().div_ceil(max_columns).min(height);
+    let columns = visible.len().div_ceil(row_count).min(max_columns);
+    let page_size = row_count * columns;
+    let page = app.selected.min(visible.len() - 1) / page_size;
+    let shown_repos = &visible[page * page_size..];
+    app.drawn.compact_rows.set(row_count);
     let col_width = cell_width(columns, content.width as usize);
 
     let selected = app.selected_repo_index().unwrap_or(usize::MAX);
     let mut lines: Vec<Line> = Vec::new();
 
-    for row in visible.chunks(columns) {
+    for row in 0..row_count {
         let mut row_spans: Vec<Span<'static>> = Vec::new();
-        for (i, entry) in row.iter().enumerate() {
+        // Down each column, then on to the next: the order `j` walks.
+        for (i, entry) in shown_repos
+            .iter()
+            .skip(row)
+            .step_by(row_count)
+            .take(columns)
+            .enumerate()
+        {
             if i > 0 {
                 let prev_len: usize = row_spans.iter().map(|s| s.content.chars().count()).sum();
                 let pad = col_width.saturating_sub(prev_len) + GUTTER;
@@ -572,5 +586,79 @@ mod tests {
         assert_eq!(lamp(&app, "fresh"), colors::PEACH);
         app.blink_on = false;
         assert_eq!(lamp(&app, "fresh"), colors::SURFACE);
+    }
+
+    /// The grid's repo names as drawn, one list per column, each top to bottom.
+    fn drawn_columns(repo_count: usize, width: u16, height: u16) -> Vec<Vec<String>> {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        use std::collections::BTreeMap;
+
+        let mut app = App::new(fleet(repo_count), "t".to_string(), width, height);
+        app.view = crate::app::View::Compact;
+        let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+        term.draw(|f| render(f, f.area(), &app)).unwrap();
+        let buf = term.backend().buffer();
+        let mut by_column: BTreeMap<u16, Vec<String>> = BTreeMap::new();
+        for y in 0..height {
+            for x in 0..width.saturating_sub(7) {
+                let text: String = (x..x + 7).map(|x| buf[(x, y)].symbol()).collect();
+                if text.starts_with("repo-") {
+                    by_column.entry(x).or_default().push(text);
+                }
+            }
+        }
+        by_column.into_values().collect()
+    }
+
+    fn fleet_names(count: usize) -> Vec<String> {
+        fleet(count).into_iter().map(|r| r.name).collect()
+    }
+
+    #[test]
+    fn the_grid_reads_down_each_column_before_the_next() {
+        for count in [1, 7, 12, 13] {
+            let columns = drawn_columns(count, 120, 20);
+            assert_eq!(columns.concat(), fleet_names(count), "{count} repos");
+            let tallest = columns[0].len();
+            assert!(
+                columns[..columns.len() - 1]
+                    .iter()
+                    .all(|c| c.len() == tallest),
+                "only the last column may be short: {columns:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_short_pane_pages_the_grid_to_the_selected_repo() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut app = App::new(fleet(30), "t".to_string(), 120, 7);
+        app.view = crate::app::View::Compact;
+        for selected in 0..30 {
+            app.selected = selected;
+            let mut term = Terminal::new(TestBackend::new(120, 7)).unwrap();
+            term.draw(|f| render(f, f.area(), &app)).unwrap();
+            let buf = term.backend().buffer();
+            let drawn: String = buf.content().iter().map(|c| c.symbol()).collect();
+            assert!(drawn.contains("▸"), "no cursor drawn on repo {selected}");
+            assert!(
+                drawn.contains(&format!("repo-{selected:02}")),
+                "repo {selected} is selected but not on screen"
+            );
+        }
+    }
+
+    /// A pane too short for the fleet leaves out the end of the list, never
+    /// the foot of every column.
+    #[test]
+    fn a_short_pane_fills_whole_columns_first() {
+        let columns = drawn_columns(30, 120, 7);
+        let shown = columns.concat();
+        assert_eq!(columns[0].len(), 3, "three rows inside the chrome");
+        assert!(shown.len() < 30, "the pane must be too short for the fleet");
+        assert_eq!(shown, fleet_names(30)[..shown.len()]);
     }
 }
