@@ -40,6 +40,10 @@ const GROUPS: [Group; 6] = [
                 desc: &["scroll the next pane"],
             },
             Row {
+                key: "gg/G",
+                desc: &["first / last in the pane"],
+            },
+            Row {
                 key: "PgUp/PgDn",
                 desc: &["page detail; H/L reader"],
             },
@@ -53,7 +57,7 @@ const GROUPS: [Group; 6] = [
             },
             Row {
                 key: "h/l ←/→",
-                desc: &["strip: day cursor by week"],
+                desc: &["compact column; strip week"],
             },
             Row {
                 key: "Home/End",
@@ -88,12 +92,8 @@ const GROUPS: [Group; 6] = [
                 desc: &["strip source: GitHub/local"],
             },
             Row {
-                key: "< > + -",
-                desc: &["resize list / inspector"],
-            },
-            Row {
-                key: "=",
-                desc: &["reset pane sizes"],
+                key: "< > + - =",
+                desc: &["resize list / insp.; reset"],
             },
         ],
     },
@@ -134,7 +134,7 @@ const GROUPS: [Group; 6] = [
                 desc: &["clear #tags, keep text"],
             },
             Row {
-                key: "g/G",
+                key: "gt/gT",
                 desc: &["next group / all groups"],
             },
             Row {
@@ -493,7 +493,7 @@ mod tests {
     #[test]
     fn home_end_and_ctrl_c_are_listed_and_visible() {
         let screen = screen(80, 24).join("\n");
-        for key in ["Home/End", "Ctrl-c", "⇧Tab", "g/G", "f/F"] {
+        for key in ["Home/End", "Ctrl-c", "⇧Tab", "gg/G", "gt/gT", "f/F"] {
             assert!(screen.contains(key), "{key} missing:\n{screen}");
         }
     }

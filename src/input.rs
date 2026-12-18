@@ -86,6 +86,7 @@ pub(crate) fn handle_mouse_input(
     // move the cursor, and a `p` after it must not copy from the new row.
     if matches!(m.kind, MouseEventKind::Down(_)) {
         app.yank.pending = false;
+        app.g_pending = false;
     }
     let Ok(size) = terminal.size() else { return };
     let area = ratatui::layout::Rect::new(0, 0, size.width, size.height);
@@ -613,10 +614,17 @@ pub(crate) async fn handle_normal_input(
         }
         _ => None,
     };
+    // Taken before the yank chord, so a `y` between two `g`s ends the prefix.
+    let after_g = std::mem::take(&mut app.g_pending);
     if app.press_yank_key(plain, clipboard::copy) {
         return Ok(());
     }
     match key.code {
+        KeyCode::Char('g') if after_g => app.go_to_edge(false),
+        KeyCode::Char('t') if after_g => app.cycle_group(),
+        KeyCode::Char('T') if after_g => app.clear_group(),
+        KeyCode::Char('g') => app.g_pending = true,
+        KeyCode::Char('G') => app.go_to_edge(true),
         KeyCode::Char('q') => app.overlay = Overlay::ConfirmQuit,
         // A leftover search query (set, then Enter'd out of edit mode) is
         // cleared by Esc -- matching the strip's "esc to clear" hint.
@@ -688,6 +696,12 @@ pub(crate) async fn handle_normal_input(
         }
         KeyCode::Char('l') | KeyCode::Right if app.focused_panel == FocusedPanel::Contributions => {
             app.move_contrib_cursor(1, 0, chrono::Local::now().date_naive())
+        }
+        KeyCode::Char('h') | KeyCode::Left if app.view == app::View::Compact => {
+            app.move_compact_column(-1)
+        }
+        KeyCode::Char('l') | KeyCode::Right if app.view == app::View::Compact => {
+            app.move_compact_column(1)
         }
         KeyCode::Home if app.focused_panel == FocusedPanel::Contributions => {
             app.jump_contrib_cursor(false, chrono::Local::now().date_naive())
@@ -828,12 +842,6 @@ pub(crate) async fn handle_normal_input(
                 app.invalidate_notes();
                 app.invalidate_changes();
             }
-        }
-        KeyCode::Char('g') => {
-            app.cycle_group();
-        }
-        KeyCode::Char('G') => {
-            app.clear_group();
         }
         // Panel focus: 1 = repo list, 2 = detail pane, 3 = inspector, and on
         // the focused inspector or strip its number folds it. Quick

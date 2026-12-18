@@ -8,7 +8,7 @@
 
 use super::{
     App, CiBody, DEFAULT_INSPECTOR_PCT, DEFAULT_REPO_LIST_PCT, FocusedPanel, HistoryView,
-    JobFollow, View,
+    JobFollow, ListRow, View,
 };
 
 /// Step a percentage by `delta` resize steps, clamped to `[min, max]`.
@@ -281,6 +281,68 @@ impl App {
             FocusedPanel::Reader => self.scroll_reader(delta),
             // Never selected as a target, but the match has to be total.
             FocusedPanel::Contributions => {}
+        }
+    }
+
+    /// `gg` or `G`: the focused pane's first or last entry, or its top or
+    /// bottom where it only scrolls.
+    pub fn go_to_edge(&mut self, to_end: bool) {
+        // Every pane clamps, so one oversized step reaches the edge.
+        const PAST_ANY_EDGE: i32 = 1_000_000;
+        let delta = if to_end {
+            PAST_ANY_EDGE
+        } else {
+            -PAST_ANY_EDGE
+        };
+        match self.focused_panel {
+            FocusedPanel::RepoList => {
+                let rows = self.list_rows();
+                let mut stops = rows.into_iter().filter(|&row| self.is_stop(row));
+                let edge = if to_end { stops.last() } else { stops.next() };
+                if let Some(row) = edge {
+                    self.land_on(row);
+                }
+            }
+            FocusedPanel::Detail if self.on_header().is_some() => self.digest_nav(delta),
+            FocusedPanel::Inspector if self.on_header().is_some() => {
+                self.scroll_digest_inspector(delta)
+            }
+            FocusedPanel::Detail => self.go_to_detail_edge(to_end, delta),
+            FocusedPanel::Inspector => self.inspector_nav(delta),
+            FocusedPanel::Reader => self.scroll_reader(delta),
+            FocusedPanel::Contributions => {
+                self.jump_contrib_cursor(to_end, chrono::Local::now().date_naive())
+            }
+        }
+    }
+
+    fn go_to_detail_edge(&mut self, to_end: bool, delta: i32) {
+        let entries = self.selected_commit_count();
+        if self.history_view == HistoryView::Graph || entries == 0 {
+            self.scroll_detail(delta);
+            return;
+        }
+        if !to_end {
+            self.set_detail_scroll(0);
+        }
+        self.set_detail_selected(if to_end { entries - 1 } else { 0 });
+        self.inspector_scroll = 0;
+    }
+
+    /// `h` (`-1`) or `l` (`1`) in the compact grid: the same row of the next
+    /// column, or the last repo where that column is shorter.
+    pub fn move_compact_column(&mut self, delta: i32) {
+        let rows = self.drawn.compact_rows.get().max(1);
+        let Some(last) = self.visible_repos().len().checked_sub(1) else {
+            return;
+        };
+        let target = if delta < 0 {
+            self.selected.checked_sub(rows)
+        } else {
+            (self.selected / rows < last / rows).then(|| (self.selected + rows).min(last))
+        };
+        if let Some(pos) = target {
+            self.land_on(ListRow::Repo(pos));
         }
     }
 

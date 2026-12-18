@@ -351,6 +351,8 @@ pub struct App {
     pub brackets_cycling_views: bool,
     /// The yank chord and its copy flash (`yank.rs`, FZ-123).
     pub(crate) yank: yank::YankState,
+    /// A `g` was pressed and the next key may finish `gg`, `gt` or `gT`.
+    pub(crate) g_pending: bool,
     /// The `worktrees` view's logs (`worktrees.rs`, FZ-120).
     pub(crate) worktrees: worktrees::WorktreesView,
     /// The `notes` view and its reader (`notes.rs`, FZ-119).
@@ -416,6 +418,7 @@ impl App {
             ci: ci::CiView::new(),
             brackets_cycling_views: false,
             yank: yank::YankState::new(),
+            g_pending: false,
             worktrees: worktrees::WorktreesView::new(),
             notes: notes::NotesView::new(),
             digest: digest::DigestView::new(),

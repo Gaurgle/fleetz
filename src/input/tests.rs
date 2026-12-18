@@ -770,3 +770,102 @@ fn the_quit_prompt_quits_on_y_only() {
         assert!(matches!(app.overlay, Overlay::None), "key {key:?}");
     }
 }
+
+async fn press_keys(app: &mut App, keys: &str) {
+    let args = Args::parse_from(["fleetz"]);
+    let config = config::Config::default();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut terminal = yank_terminal();
+    for key in keys.chars() {
+        let repo_dir = Path::new("/nonexistent");
+        handle_normal_input(
+            app,
+            &mut terminal,
+            press(key),
+            &tx,
+            &args,
+            &config,
+            repo_dir,
+        )
+        .await
+        .unwrap();
+    }
+}
+
+/// Ten repos in the compact grid, drawn four rows high: columns of 4, 4, 2.
+fn compact_grid() -> App {
+    let repos = (0..10).map(|_| yank_repo(0)).collect();
+    let mut app = App::new(repos, String::new(), 120, 40);
+    app.view = app::View::Compact;
+    app.focused_panel = FocusedPanel::RepoList;
+    app.drawn.compact_rows.set(4);
+    app
+}
+
+#[tokio::test]
+async fn h_and_l_step_between_the_columns_of_the_compact_grid() {
+    let mut app = compact_grid();
+    app.selected = 1;
+    for (key, expected) in [("l", 5), ("l", 9), ("l", 9), ("h", 5), ("h", 1), ("h", 1)] {
+        press_keys(&mut app, key).await;
+        assert_eq!(app.selected, expected, "after `{key}`");
+    }
+    app.selected = 7;
+    press_keys(&mut app, "l").await;
+    assert_eq!(app.selected, 9, "a short last column takes its last repo");
+}
+
+#[tokio::test]
+async fn gg_and_shift_g_go_to_the_ends_of_the_repo_list() {
+    for view in [app::View::Compact, app::View::Detail] {
+        let mut app = compact_grid();
+        app.view = view;
+        press_keys(&mut app, "G").await;
+        assert_eq!(app.selected, 9, "{view:?}");
+        press_keys(&mut app, "g").await;
+        assert_eq!(app.selected, 9, "one `g` waits for the next key");
+        press_keys(&mut app, "g").await;
+        assert_eq!(app.selected, 0, "{view:?}");
+    }
+}
+
+#[tokio::test]
+async fn gg_and_shift_g_go_to_the_ends_of_the_focused_commit_list() {
+    let mut app = yank_on(app::HistoryView::Commits, FocusedPanel::Detail);
+    let last = app.selected_commit_count() - 1;
+    assert!(last > 0, "the fixture needs more than one commit");
+    press_keys(&mut app, "G").await;
+    assert_eq!(app.detail_selected(), last);
+    press_keys(&mut app, "gg").await;
+    assert_eq!(app.detail_selected(), 0);
+}
+
+#[tokio::test]
+async fn gt_steps_the_group_and_g_shift_t_shows_all() {
+    let mut app = compact_grid();
+    app.group_names = vec!["work".to_string(), "home".to_string()];
+    press_keys(&mut app, "gt").await;
+    assert_eq!(app.active_group, Some(0));
+    assert!(
+        matches!(app.overlay, Overlay::None),
+        "`t` opened the time window"
+    );
+    press_keys(&mut app, "gt").await;
+    assert_eq!(app.active_group, Some(1));
+    press_keys(&mut app, "gT").await;
+    assert_eq!(app.active_group, None);
+}
+
+/// Any other key ends the `g` prefix and keeps its own action, and a yank
+/// between two `g`s does not join them into `gg`.
+#[tokio::test]
+async fn another_key_ends_the_g_prefix() {
+    let mut app = compact_grid();
+    app.selected = 5;
+    press_keys(&mut app, "gj").await;
+    assert_eq!(app.selected, 6, "`j` still moves");
+    press_keys(&mut app, "g").await;
+    assert_eq!(app.selected, 6, "the first `g` was spent");
+    press_keys(&mut app, "yg").await;
+    assert_eq!(app.selected, 6, "`g`, `y`, `g` is not `gg`");
+}
